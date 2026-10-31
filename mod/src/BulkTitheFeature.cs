@@ -35,6 +35,9 @@ namespace RemotePlayEnhanced
         private static MethodInfo _resourceCreate;
         private static Type _itemType;
         private static FieldInfo _playerInstance;
+        private static FieldInfo _interactionFollowerField;
+        private static MethodInfo _interactionPlayerGetter;
+        private static Harmony _harmony;
 
         private static FieldInfo _inMenuField;
         private static FieldInfo _conversationPlayingField;
@@ -44,6 +47,7 @@ namespace RemotePlayEnhanced
         private static bool _loggedFailure;
 
         private const int BlackGold = 20;
+        private const float GroupExtortRadius = 3f;
 
         private static readonly Action NoopAction = Noop;
 
@@ -133,6 +137,28 @@ namespace RemotePlayEnhanced
                 if (playerFarming != null)
                     _playerInstance = AccessTools.Field(playerFarming, "Instance");
 
+                Type followerInteraction = AccessTools.TypeByName(
+                    "interaction_FollowerInteraction");
+                if (followerInteraction != null)
+                {
+                    _interactionFollowerField = AccessTools.Field(
+                        followerInteraction, "follower");
+                    Type interaction = AccessTools.TypeByName("Interaction");
+                    if (interaction != null)
+                        _interactionPlayerGetter = AccessTools.PropertyGetter(
+                            interaction, "playerFarming");
+
+                    MethodInfo extort = AccessTools.Method(
+                        followerInteraction, "ExtortMoneyRoutine");
+                    if (extort != null)
+                    {
+                        _harmony = new Harmony(Plugin.Guid + ".bulk-tithes");
+                        MethodInfo prefix = typeof(BulkTitheFeature).GetMethod(
+                            "ExtortPrefix", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(extort, prefix: new HarmonyMethod(prefix));
+                    }
+                }
+
                 Type gameManager = AccessTools.TypeByName("GameManager");
                 if (gameManager != null)
                     _inMenuField = AccessTools.Field(gameManager, "InMenu");
@@ -185,7 +211,8 @@ namespace RemotePlayEnhanced
                 return;
             _lastActivationTick = now;
 
-            int collected = CollectAround(player, settings.TitheRadius.Value);
+            int collected = CollectAround(
+                player, player.transform.position, settings.TitheRadius.Value, null);
             if (collected > 0)
                 Plugin.Log.LogInfo("Tithes: collected from " + collected + " followers.");
         }
@@ -196,14 +223,53 @@ namespace RemotePlayEnhanced
             _lastActivationTick = 0;
         }
 
-        private static int CollectAround(Component player, float radius)
+        private static bool ExtortPrefix(MonoBehaviour __instance)
+        {
+            if (!Active
+                || Plugin.Settings == null
+                || !Plugin.Settings.EnableBulkTithes.Value
+                || _interactionFollowerField == null
+                || _interactionPlayerGetter == null)
+                return true;
+
+            try
+            {
+                Component host = _interactionFollowerField.GetValue(__instance) as Component;
+                Component player = _interactionPlayerGetter.Invoke(__instance, null) as Component;
+                if (host == null || player == null)
+                    return true;
+
+                int collected = CollectAround(
+                    player,
+                    host.transform.position,
+                    GroupExtortRadius,
+                    host);
+
+                if (collected > 0)
+                {
+                    Plugin.Log.LogInfo(
+                        "Tithes: group extort collected from " + collected + " followers.");
+                }
+            }
+            catch (Exception e)
+            {
+                LogOnce(e);
+            }
+
+            return true;
+        }
+
+        private static int CollectAround(
+            Component player,
+            Vector3 centre,
+            float radius,
+            Component excluded)
         {
             IList followers = _followersField.GetValue(null) as IList;
             if (followers == null)
                 return 0;
 
             float effectiveRadius = Mathf.Max(0.1f, radius);
-            Vector3 centre = player.transform.position;
             int collected = 0;
 
             for (int i = 0; i < followers.Count; i++)
@@ -212,6 +278,8 @@ namespace RemotePlayEnhanced
                 {
                     Component follower = followers[i] as Component;
                     if (follower == null || !follower.gameObject.activeInHierarchy)
+                        continue;
+                    if (excluded != null && ReferenceEquals(follower, excluded))
                         continue;
 
                     float distance = Vector3.Distance(centre, follower.transform.position);
