@@ -64,9 +64,13 @@ namespace Doorstop
                 if (property == null || !property.CanWrite)
                     return false;
 
-                property.SetValue(null, value, null);
+                object converted = value;
+                if (value != null && !property.PropertyType.IsInstanceOfType(value))
+                    converted = Convert.ChangeType(value, property.PropertyType);
+
+                property.SetValue(null, converted, null);
                 log("Telemetry: " + type.Name + "." + propertyName + " = "
-                    + (value ?? "null"));
+                    + (converted ?? "null"));
                 return true;
             }
             catch (Exception e)

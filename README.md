@@ -81,7 +81,7 @@ Cult of the Lamb/
 |---|---|
 | Up to 4 local players | Guests share the host's cult; slots fill as controllers connect |
 | Dynamic split screen | 1 → 2 → 4 viewports by player spread, with hysteresis |
-| Instant intro skip | Any keyboard, mouse or controller button skips the splash and menu intro |
+| Instant intro skip | Splash logos and the Devolver video are skipped automatically |
 | No telemetry uploads | Unity crash reports and analytics are disabled; logs stay local |
 | No dialogue freeze | Free movement during conversations; auto-exit when you walk away |
 | Bulk tithes | Collect every follower in radius at once; no doctrine requirement |

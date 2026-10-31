@@ -8,13 +8,11 @@ namespace RemotePlayEnhanced
 {
     /// <summary>
     /// Skips the startup splash chain (Spine logo, Devolver video and the
-    /// controller-recommended screen) as soon as any keyboard, mouse or
-    /// joystick button is pressed.
+    /// controller-recommended screen) automatically.
     ///
-    /// LoadMainMenu normally finishes RunSplashScreens and then starts its own
-    /// private EnableMainMenu coroutine. This feature stops the splash
-    /// coroutine, hides its visuals, stops the video and starts that same
-    /// transition, so the main menu appears immediately.
+    /// It deliberately does not touch MainMenuController: that controller owns
+    /// the normal "Press Any Button to Start" gate and its input coroutines.
+    /// Stopping it there left the menu visible but unable to advance.
     /// </summary>
     internal static class IntroSkipFeature
     {
@@ -28,22 +26,11 @@ namespace RemotePlayEnhanced
         private static FieldInfo _spineField;
         private static FieldInfo _controllerRecommendedField;
         private static MethodInfo _forceStopVideo;
-
-        private static Type _mainMenuType;
-        private static MethodInfo _startInput;
         private static MethodInfo _transitionPlay;
 
         private static MonoBehaviour _instance;
-        private static MonoBehaviour _mainMenuInstance;
         private static bool _skipped;
-        private static bool _mainMenuSkipped;
-        private static bool _skipRequested;
-        private static float _skipRequestExpires;
-        private static float _chainSkipUntil;
-
-        private static bool _rewiredChecked;
-        private static object _rewiredControllers;
-        private static MethodInfo _rewiredAnyButtonDown;
+        private static float _firstSeen;
 
         internal static void Install()
         {
@@ -51,23 +38,21 @@ namespace RemotePlayEnhanced
             Reason = null;
             _instance = null;
             _skipped = false;
-            _skipRequested = false;
+            _firstSeen = 0f;
 
             try
             {
                 _loadMainMenuType = AccessTools.TypeByName("LoadMainMenu");
-                if (_loadMainMenuType != null)
+                if (_loadMainMenuType == null)
                 {
-                    _enableMainMenu = AccessTools.Method(_loadMainMenuType, "EnableMainMenu");
-                    _spineField = AccessTools.Field(_loadMainMenuType, "spine");
-                    _controllerRecommendedField = AccessTools.Field(
-                        _loadMainMenuType, "ControllerRecommended");
+                    Reason = "LoadMainMenu type not found";
+                    return;
                 }
 
-                _mainMenuType = AccessTools.TypeByName(
-                    "Lamb.UI.MainMenu.MainMenuController");
-                if (_mainMenuType != null)
-                    _startInput = AccessTools.Method(_mainMenuType, "StartInput");
+                _enableMainMenu = AccessTools.Method(_loadMainMenuType, "EnableMainMenu");
+                _spineField = AccessTools.Field(_loadMainMenuType, "spine");
+                _controllerRecommendedField = AccessTools.Field(
+                    _loadMainMenuType, "ControllerRecommended");
 
                 Type videoPlayer = AccessTools.TypeByName("MMTools.MMVideoPlayer");
                 if (videoPlayer != null)
@@ -88,12 +73,9 @@ namespace RemotePlayEnhanced
                     }
                 }
 
-                Active = (_transitionPlay != null)
-                         || (_enableMainMenu != null && _startInput != null)
-                         || (_enableMainMenu != null)
-                         || (_startInput != null);
+                Active = _transitionPlay != null || _enableMainMenu != null;
                 Reason = Active
-                    ? "any button skips the startup splash and menu intro"
+                    ? "startup splash skipped automatically"
                     : "intro skip targets not found";
             }
             catch (Exception e)
@@ -106,54 +88,29 @@ namespace RemotePlayEnhanced
 
         internal static void Tick()
         {
-            if (!Active)
+            if (!Active || _skipped)
                 return;
 
-            bool pressed = AnyButtonDown();
-
-            if (_instance == null && !_skipped && _loadMainMenuType != null)
+            if (_instance == null)
             {
                 _instance = UnityEngine.Object.FindObjectOfType(_loadMainMenuType)
                     as MonoBehaviour;
-            }
-
-            if (_instance != null && !_skipped)
-            {
-                bool requested = _skipRequested
-                                 && Time.realtimeSinceStartup <= _skipRequestExpires;
-                if (requested || pressed)
-                {
-                    Skip(_instance);
+                if (_instance == null)
                     return;
-                }
+
+                _firstSeen = Time.realtimeSinceStartup;
             }
 
-            if (_mainMenuInstance == null && !_mainMenuSkipped && _mainMenuType != null)
-            {
-                _mainMenuInstance = UnityEngine.Object.FindObjectOfType(_mainMenuType)
-                    as MonoBehaviour;
-            }
-
-            if (_mainMenuInstance != null && !_mainMenuSkipped)
-            {
-                bool chainSkip = Time.realtimeSinceStartup <= _chainSkipUntil;
-                if (chainSkip || pressed)
-                    SkipMainMenu(_mainMenuInstance);
+            // Let LoadMainMenu.Start initialise its video/transition state.
+            if (Time.realtimeSinceStartup - _firstSeen < 0.75f)
                 return;
-            }
 
-            if (_instance == null && _mainMenuInstance == null && pressed)
-            {
-                // Remember a press made before either intro object is active.
-                _skipRequested = true;
-                _skipRequestExpires = Time.realtimeSinceStartup + 15f;
-            }
+            Skip(_instance);
         }
 
         private static void Skip(MonoBehaviour instance)
         {
             _skipped = true;
-            _skipRequested = false;
 
             try
             {
@@ -187,7 +144,6 @@ namespace RemotePlayEnhanced
 
                 if (PlayMainMenuTransition())
                 {
-                    _chainSkipUntil = Time.realtimeSinceStartup + 15f;
                     Plugin.Log.LogInfo("IntroSkip: skipped the startup splash chain.");
                     return;
                 }
@@ -206,7 +162,6 @@ namespace RemotePlayEnhanced
                 }
 
                 instance.StartCoroutine(routine);
-                _chainSkipUntil = Time.realtimeSinceStartup + 15f;
                 Plugin.Log.LogInfo("IntroSkip: skipped the startup splash chain.");
             }
             catch (Exception e)
@@ -250,85 +205,6 @@ namespace RemotePlayEnhanced
                 Plugin.Log.LogWarning("IntroSkip transition failed: " + e.Message);
                 return false;
             }
-        }
-
-        private static void SkipMainMenu(MonoBehaviour instance)
-        {
-            try
-            {
-                instance.StopAllCoroutines();
-
-                if (_forceStopVideo != null)
-                {
-                    try
-                    {
-                        _forceStopVideo.Invoke(null, null);
-                    }
-                    catch (Exception)
-                    {
-                        // The video may already have finished.
-                    }
-                }
-
-                _startInput.Invoke(instance, null);
-                _mainMenuSkipped = true;
-                Plugin.Log.LogInfo("IntroSkip: skipped the main-menu intro.");
-            }
-            catch (Exception e)
-            {
-                // StartInput can run before _uiMainMenu is assigned; retry on
-                // the next frame rather than giving up.
-                Plugin.Log.LogWarning("IntroSkip main menu failed: " + e.Message);
-            }
-        }
-
-        private static bool AnyButtonDown()
-        {
-            if (Input.anyKeyDown)
-                return true;
-
-            for (int i = 0; i < 20; i++)
-            {
-                if (Input.GetKeyDown((KeyCode)((int)KeyCode.JoystickButton0 + i)))
-                    return true;
-            }
-
-            // The game uses Rewired, and a controller button may not appear in
-            // Unity's legacy Input.anyKeyDown on every platform.
-            if (!_rewiredChecked)
-            {
-                _rewiredChecked = true;
-                try
-                {
-                    Type reInput = AccessTools.TypeByName("Rewired.ReInput");
-                    PropertyInfo controllers = reInput?.GetProperty(
-                        "controllers", BindingFlags.Public | BindingFlags.Static);
-                    _rewiredControllers = controllers?.GetValue(null, null);
-                    if (_rewiredControllers != null)
-                    {
-                        _rewiredAnyButtonDown = _rewiredControllers.GetType().GetMethod(
-                            "GetAnyButtonDown", Type.EmptyTypes);
-                    }
-                }
-                catch (Exception)
-                {
-                    _rewiredControllers = null;
-                }
-            }
-
-            if (_rewiredAnyButtonDown != null)
-            {
-                try
-                {
-                    return (bool)_rewiredAnyButtonDown.Invoke(_rewiredControllers, null);
-                }
-                catch (Exception)
-                {
-                    _rewiredAnyButtonDown = null;
-                }
-            }
-
-            return false;
         }
     }
 }

@@ -106,13 +106,15 @@ build.
 
 ### Startup intro skip
 
-`IntroSkipFeature` watches for any keyboard, mouse or Rewired controller
-button while `LoadMainMenu` is active. On the first press it stops the splash
-coroutine, hides the logo and controller screens, stops the Devolver video and
-starts the game's own `MMTransition.Play(..., "Main Menu", ...)` path. It then
-stops `MainMenuController`'s intro coroutine and calls `StartInput`, so the
-same press skips the menu intro as well. The feature is always enabled and
-has no config key.
+`IntroSkipFeature` skips the splash chain automatically as soon as
+`LoadMainMenu` exists. It stops the splash coroutine, hides the logo and
+controller screens, stops the Devolver video and starts the game's own
+`MMTransition.Play(..., "Main Menu", ...)` path. The feature is always enabled
+and has no config key.
+
+It deliberately leaves `MainMenuController` alone. That controller owns the
+normal "Press Any Button to Start" gate; stopping its coroutine left the menu
+visible but unable to advance.
 
 ### Dialogue no-freeze
 
