@@ -316,6 +316,25 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                MethodInfo setTimeScale = AccessTools.Method(
+                    typeof(Time), "set_timeScale");
+                if (setTimeScale != null)
+                {
+                    MethodInfo scalePrefix = typeof(FollowerInteractionUiFeature).GetMethod(
+                        "TimeScalePrefix", BindingFlags.Static | BindingFlags.NonPublic);
+                    try
+                    {
+                        _harmony.Patch(
+                            setTimeScale,
+                            prefix: new HarmonyMethod(scalePrefix));
+                    }
+                    catch (Exception e)
+                    {
+                        Plugin.Log.LogWarning(
+                            "FollowerUI: could not patch Time.timeScale: " + e.Message);
+                    }
+                }
+
                 _speechBubbleType = AccessTools.TypeByName("MMTools.SpeechBubble");
                 if (_speechBubbleType != null)
                 {
@@ -498,6 +517,13 @@ namespace RemotePlayEnhanced
             if (Active && CoopActive()
                 && !DialogueNoFreezeFeature.Scripted)
                 __0 = false;
+            return true;
+        }
+
+        private static bool TimeScalePrefix(ref float __0)
+        {
+            if (Active && _dialogueOpen)
+                __0 = 1f;
             return true;
         }
 
