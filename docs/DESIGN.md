@@ -411,6 +411,6 @@ re-derive it.
 12. ✅ Instant startup splash skip: logos and the Devolver video are skipped automatically; the main-menu input gate stays vanilla.
 13. ✅ Privacy: Unity crash reporting, legacy Unity Analytics and UGS
     analytics/telemetry uploads are disabled; all logs remain local.
-14. ✅ Local follower interaction UI: the follower summary floats by the
-    interacting player, follows their split-screen viewport and no longer
-    pauses the other players.
+14. ✅ Local follower interaction UI: the command wheel and follower summary
+    float by the interacting player, follow their split-screen viewport and no
+    longer pause the other players.

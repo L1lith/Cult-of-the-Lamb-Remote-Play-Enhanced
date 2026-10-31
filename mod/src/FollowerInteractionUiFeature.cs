@@ -24,10 +24,13 @@ namespace RemotePlayEnhanced
         private static Type _uiType;
         private static Type _interactionType;
         private static Type _summaryType;
+        private static Type _wheelType;
         private static Type _uiMenuBaseType;
         private static FieldInfo _containerField;
         private static FieldInfo _canvasField;
         private static FieldInfo _summaryCanvasField;
+        private static FieldInfo _wheelContainerField;
+        private static FieldInfo _wheelCanvasField;
         private static FieldInfo _coopActive;
         private static FieldInfo _playerInstance;
         private static FieldInfo _interactionPlayer;
@@ -50,7 +53,15 @@ namespace RemotePlayEnhanced
         private static bool _summarySaved;
         private static bool _summaryOpen;
 
-        internal static bool SummaryOpen { get { return _summaryOpen; } }
+        private static MonoBehaviour _wheelInstance;
+        private static Transform _wheelContainer;
+        private static Canvas _wheelCanvas;
+        private static Vector3 _wheelOriginalPosition;
+        private static Vector3 _wheelOriginalScale;
+        private static bool _wheelSaved;
+        private static bool _wheelOpen;
+
+        internal static bool SummaryOpen { get { return _summaryOpen || _wheelOpen; } }
 
         internal static void Install()
         {
@@ -65,6 +76,11 @@ namespace RemotePlayEnhanced
             _summaryCanvasComponent = null;
             _summarySaved = false;
             _summaryOpen = false;
+            _wheelInstance = null;
+            _wheelContainer = null;
+            _wheelCanvas = null;
+            _wheelSaved = false;
+            _wheelOpen = false;
 
             try
             {
@@ -134,6 +150,27 @@ namespace RemotePlayEnhanced
                         MethodInfo summaryClosed = typeof(FollowerInteractionUiFeature).GetMethod(
                             "SummaryClosed", BindingFlags.Static | BindingFlags.NonPublic);
                         _harmony.Patch(onHide, prefix: new HarmonyMethod(summaryClosed));
+                    }
+                }
+
+                _wheelType = AccessTools.TypeByName("UIFollowerInteractionWheel");
+                if (_wheelType != null)
+                {
+                    _wheelContainerField = AccessTools.Field(_wheelType, "Container");
+                    _wheelCanvasField = AccessTools.Field(_wheelType, "canvas");
+                    MethodInfo wheelPlay = AccessTools.Method(_wheelType, "Play");
+                    MethodInfo wheelDisable = AccessTools.Method(_wheelType, "OnDisable");
+                    if (wheelPlay != null)
+                    {
+                        MethodInfo wheelPostfix = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "WheelPostfix", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(wheelPlay, postfix: new HarmonyMethod(wheelPostfix));
+                    }
+                    if (wheelDisable != null)
+                    {
+                        MethodInfo wheelClosed = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "WheelClosed", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(wheelDisable, prefix: new HarmonyMethod(wheelClosed));
                     }
                 }
 
@@ -226,6 +263,67 @@ namespace RemotePlayEnhanced
             }
         }
 
+        private static void WheelPostfix(MonoBehaviour __instance)
+        {
+            if (!Active || !CoopActive())
+                return;
+
+            try
+            {
+                _wheelInstance = __instance;
+                _wheelContainer = _wheelContainerField == null
+                    ? null
+                    : _wheelContainerField.GetValue(__instance) as Transform;
+                _wheelCanvas = _wheelCanvasField == null
+                    ? null
+                    : _wheelCanvasField.GetValue(__instance) as Canvas;
+                if (_wheelContainer == null)
+                {
+                    Plugin.Log.LogWarning("FollowerUI: wheel Container is missing.");
+                    return;
+                }
+
+                _wheelOriginalPosition = _wheelContainer.localPosition;
+                _wheelOriginalScale = _wheelContainer.localScale;
+                _wheelSaved = true;
+                _wheelOpen = true;
+                Time.timeScale = 1f;
+                ResetCameraOffset();
+
+                Plugin.Log.LogInfo(
+                    "FollowerUI: local interaction wheel for " + PlayerName() + ".");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FollowerUI wheel failed: " + e.Message);
+            }
+        }
+
+        private static void WheelClosed()
+        {
+            if (!_wheelOpen)
+                return;
+
+            try
+            {
+                if (_wheelContainer != null && _wheelSaved)
+                {
+                    _wheelContainer.localPosition = _wheelOriginalPosition;
+                    _wheelContainer.localScale = _wheelOriginalScale;
+                }
+            }
+            catch (Exception)
+            {
+                // The wheel may already be hidden or destroyed.
+            }
+
+            _wheelOpen = false;
+            _wheelSaved = false;
+            _wheelInstance = null;
+            _wheelContainer = null;
+            _wheelCanvas = null;
+        }
+
         private static void SummaryClosed()
         {
             if (!_summaryOpen)
@@ -297,6 +395,12 @@ namespace RemotePlayEnhanced
             if (!Active)
                 return;
 
+            if (_wheelOpen && _wheelContainer != null)
+            {
+                Place(_wheelContainer, _wheelOriginalScale, _wheelCanvas, 0.85f);
+                return;
+            }
+
             if (_summaryOpen && _summaryCanvas != null)
             {
                 Place(_summaryCanvas.transform, _summaryOriginalScale, _summaryCanvasComponent);
@@ -312,7 +416,11 @@ namespace RemotePlayEnhanced
             Place(_container, _originalScale, canvas);
         }
 
-        private static void Place(Transform container, Vector3 originalScale, Canvas canvas = null)
+        private static void Place(
+            Transform container,
+            Vector3 originalScale,
+            Canvas canvas = null,
+            float scaleFactor = 0.62f)
         {
             if (container == null)
                 return;
@@ -352,7 +460,7 @@ namespace RemotePlayEnhanced
                     container.position = new Vector3(screen.x, screen.y, 0f);
                 }
 
-                Vector3 scale = originalScale * 0.62f;
+                Vector3 scale = originalScale * scaleFactor;
                 if (scale.sqrMagnitude > 0.0001f)
                     container.localScale = scale;
             }

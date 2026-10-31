@@ -119,13 +119,15 @@ visible but unable to advance.
 
 ### Local follower interaction
 
-Vanilla `UIManager.ShowFollowerSummaryMenu` calls
-`SetMenuInstance(instance, 0f, ...)`, which sets `Time.timeScale = 0`, and the
-interaction path moves the shared camera. In co-op the mod restores time and
-the camera offset, keeps split screen alive, and repositions the summary canvas
-above the interacting player. The canvas is clamped to that player's
-split-screen viewport when split screen is active. The original position and
-scale are restored when the summary closes.
+Two vanilla UIs can take over the screen: `UIFollowerInteractionWheel` (the
+radial command wheel) and `UIManager.ShowFollowerSummaryMenu` (the follower
+summary). The summary path calls `SetMenuInstance(instance, 0f, ...)`, which
+sets `Time.timeScale = 0`, and the interaction path moves the shared camera.
+
+In co-op the mod restores time and the camera offset, keeps split screen alive,
+and repositions both canvases above the interacting player. They are clamped to
+that player's split-screen viewport when split screen is active. Their original
+positions and scales are restored when each UI closes.
 
 ### Dialogue no-freeze
 
