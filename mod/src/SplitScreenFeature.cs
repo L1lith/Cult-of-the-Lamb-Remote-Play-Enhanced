@@ -67,6 +67,7 @@ namespace RemotePlayEnhanced
         private static SplitScreenMath.Mode _mode = SplitScreenMath.Mode.Merged;
         private static float _timeInMode;
         private static float _lastSpreadLog;
+        private static float _lastCameraDebug;
 
         private static readonly List<SplitScreenMath.Vec2> Positions = new List<SplitScreenMath.Vec2>(4);
         private static readonly List<int> PositionPlayers = new List<int>(4);
@@ -216,9 +217,9 @@ namespace RemotePlayEnhanced
                 float splitThreshold = Mathf.Max(
                     settings.MergeDistance.Value + 0.01f, settings.SplitDistance.Value);
                 float spread = CurrentSpread();
-                if (!localConversation
-                    && _mode == SplitScreenMath.Mode.Merged
-                    && spread < splitThreshold)
+                if (_mode == SplitScreenMath.Mode.Merged
+                    && spread < splitThreshold
+                    && AllPlayersVisible(main, 0.04f))
                 {
                     if (Positions.Count >= 2
                         && Time.realtimeSinceStartup - _lastSpreadLog > 5f)
@@ -409,6 +410,24 @@ namespace RemotePlayEnhanced
             };
         }
 
+        private static bool AllPlayersVisible(Camera camera, float margin)
+        {
+            if (camera == null)
+                return false;
+
+            for (int i = 0; i < _positionsArray.Length; i++)
+            {
+                Vector3 viewport = camera.WorldToViewportPoint(
+                    new Vector3(_positionsArray[i].X, _positionsArray[i].Y, 0f));
+                if (viewport.z < 0f
+                    || viewport.x < margin || viewport.x > 1f - margin
+                    || viewport.y < margin || viewport.y > 1f - margin)
+                    return false;
+            }
+
+            return true;
+        }
+
         private static void BeginSplit(Camera main)
         {
             if (!_hasOriginalRect)
@@ -417,10 +436,22 @@ namespace RemotePlayEnhanced
                 _hasOriginalRect = true;
             }
 
-            // Do not inherit the game's conversation/zoom camera offset here:
-            // it is usually centred on the talker and would mis-centre the
-            // other player's pane. Split cameras target player positions.
-            _cameraOffset = new Vector3(0f, 0f, main.transform.position.z);
+            Vector3 centre = AveragePosition();
+            Vector3 delta = main.transform.position
+                            - new Vector3(centre.x, centre.y, 0f);
+            if (FollowerInteractionUiFeature.SummaryOpen)
+            {
+                // During dialogue remove the horizontal conversation offset,
+                // but preserve the camera's vertical framing offset. Removing
+                // both axes put the camera above the player.
+                _cameraOffset = new Vector3(0f, delta.y, delta.z);
+            }
+            else
+            {
+                _cameraOffset = delta;
+            }
+            if (_cameraOffset.sqrMagnitude < 0.01f)
+                _cameraOffset = new Vector3(0f, 0f, -10f);
 
             _cameraFollow = _cameraFollowInstance == null
                 ? null
@@ -487,6 +518,18 @@ namespace RemotePlayEnhanced
             Vector3 target = new Vector3(plan.Centers[viewport].X, plan.Centers[viewport].Y, 0f)
                              + _cameraOffset;
             camera.transform.position = Vector3.Lerp(camera.transform.position, target, blend);
+
+            if (Time.realtimeSinceStartup - _lastCameraDebug > 2f)
+            {
+                _lastCameraDebug = Time.realtimeSinceStartup;
+                Plugin.Log.LogInfo(
+                    "SplitScreen debug: cam=" + camera.transform.position.ToString("F2")
+                    + " center=" + plan.Centers[viewport].X.ToString("F2") + ","
+                    + plan.Centers[viewport].Y.ToString("F2")
+                    + " offset=" + _cameraOffset.ToString("F2")
+                    + " size=" + camera.orthographicSize.ToString("F2")
+                    + " rect=" + camera.rect.ToString("F3"));
+            }
         }
 
         private static Camera EnsureClone(int index, Camera main)
