@@ -89,6 +89,21 @@ fewer than two active players all force the merged view.
 The split-screen decision logic (`SplitScreenMath.cs`) is pure and unit-tested;
 the Unity layer only converts positions and applies the plan.
 
+### Privacy: no crash or analytics uploads
+
+The loader disables Unity Crash Reporting (`enableCaptureExceptions = false`,
+`logBufferSize = 0`), legacy Unity Analytics (`enabled = false`,
+`initializeOnStartup = false`, `deviceStatsEnabled = false`,
+`limitUserTracking = true`) and UGS analytics (`ugsAnalyticsEnabled = false`)
+before the first scene. At gameplay start it also no-ops the Unity Analytics,
+UGS Analytics and UGS Core telemetry send methods through Harmony, and
+reasserts the settings every five seconds.
+
+This affects uploads only. `Player.log`, `bootstrap.log`,
+`RemotePlayEnhanced.log`, `capabilities.json` and Unity's local crash folder
+are kept on disk. There is no GameAnalytics, Sentry or Bugsnag SDK in this
+build.
+
 ### Startup intro skip
 
 `IntroSkipFeature` watches for any keyboard, mouse or Rewired controller

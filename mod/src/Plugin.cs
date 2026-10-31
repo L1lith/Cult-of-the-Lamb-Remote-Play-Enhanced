@@ -48,6 +48,7 @@ namespace RemotePlayEnhanced
             Log.LogInfo(Name + " " + Version + " loading from " + ModDirectory);
 
             IntroSkipFeature.Install();
+            TelemetryFeature.Install();
 
             string cotlmpPath;
             CotlmpPresent = DetectCotlmp(out cotlmpPath);
@@ -111,6 +112,7 @@ namespace RemotePlayEnhanced
             SplitScreenFeature.Install(CotlmpPresent);
             DialogueNoFreezeFeature.Install(CotlmpPresent);
             BulkTitheFeature.Install(CotlmpPresent);
+            TelemetryFeature.InstallPatches();
 
             _featuresInstalled = true;
             WriteCapabilityReport();
@@ -145,6 +147,7 @@ namespace RemotePlayEnhanced
         private void Update()
         {
             IntroSkipFeature.Tick();
+            TelemetryFeature.Tick();
 
             if (Settings == null || !_featuresInstalled)
                 return;
@@ -329,6 +332,10 @@ namespace RemotePlayEnhanced
                     IntroSkipFeature.Id,
                     IntroSkipFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable,
                     IntroSkipFeature.Reason ?? "intro skip unavailable"),
+                new FeatureStatus(
+                    TelemetryFeature.Id,
+                    TelemetryFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable,
+                    TelemetryFeature.Reason ?? "telemetry disable unavailable"),
                 new FeatureStatus(
                     BulkTitheFeature.Id,
                     !Settings.EnableBulkTithes.Value

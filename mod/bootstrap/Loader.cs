@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Doorstop
 {
@@ -15,6 +16,7 @@ namespace Doorstop
         private static string _modDirectory;
         private static string _logPath;
         private static bool _componentAdded;
+        private static bool _sceneHookInstalled;
 
         public static void Main(string[] args)
         {
@@ -25,22 +27,18 @@ namespace Doorstop
             AppDomain.CurrentDomain.AssemblyResolve += ResolveAssembly;
             AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
 
-            // Doorstop loads this assembly before Unity's attribute scan. If
-            // Assembly-CSharp is already present, start now; otherwise the
-            // load handler starts us once the game assembly appears.
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                if (assembly.GetName().Name == "Assembly-CSharp")
-                {
-                    StartMod();
-                    break;
-                }
-            }
+            // Do not touch Unity objects here. Doorstop calls this before
+            // Unity's GameObject system exists; the hook is installed from
+            // BeforeSceneLoad or once Assembly-CSharp has loaded.
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void BeforeSceneLoad()
         {
+            Log("BeforeSceneLoad reached");
+            TelemetryGuard.Disable(Log);
+            TryInstallSceneHook();
+
             // Load the mod assembly early so its references are available when
             // the component is created. Do not touch game types yet.
             try
@@ -58,6 +56,32 @@ namespace Doorstop
         private static void AfterSceneLoad()
         {
             Log("AfterSceneLoad reached");
+            TelemetryGuard.Disable(Log);
+            TryInstallSceneHook();
+            StartMod();
+        }
+
+        private static void TryInstallSceneHook()
+        {
+            if (_sceneHookInstalled)
+                return;
+
+            try
+            {
+                SceneManager.sceneLoaded += OnSceneLoaded;
+                _sceneHookInstalled = true;
+                Log("Scene load hook installed");
+            }
+            catch (Exception e)
+            {
+                Log("Scene hook failed: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
+        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            Log("Scene loaded: " + scene.name);
+            TelemetryGuard.Disable(Log);
             StartMod();
         }
 
@@ -68,11 +92,16 @@ namespace Doorstop
 
             try
             {
+                Log("Loading mod assembly");
                 Assembly mod = Assembly.LoadFrom(
                     Path.Combine(_modDirectory, "RemotePlayEnhanced.dll"));
+                Log("Mod assembly loaded");
+
                 Type plugin = mod.GetType("RemotePlayEnhanced.Plugin", true);
+                Log("Plugin type resolved");
 
                 GameObject host = new GameObject("RemotePlayEnhanced");
+                Log("Host created");
                 UnityEngine.Object.DontDestroyOnLoad(host);
                 host.AddComponent(plugin);
                 _componentAdded = true;
@@ -93,8 +122,8 @@ namespace Doorstop
             {
                 if (args.LoadedAssembly.GetName().Name == "Assembly-CSharp")
                 {
-                    Log("Assembly-CSharp loaded; starting mod");
-                    StartMod();
+                    Log("Assembly-CSharp loaded; waiting for a scene");
+                    TryInstallSceneHook();
                 }
             }
             catch (Exception e)
@@ -151,7 +180,7 @@ namespace Doorstop
             return Directory.GetCurrentDirectory();
         }
 
-        private static void Log(string message)
+        internal static void Log(string message)
         {
             try
             {

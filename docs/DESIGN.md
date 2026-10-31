@@ -407,3 +407,5 @@ re-derive it.
 10. ✅ Version-tolerance hardening: safe ticks, per-feature install gates, reported game build; validate in-game after the next game update.
 11. ✅ Standalone loader: Doorstop 4.5 + Bootstrap + original Harmony 2, no BepInEx; Thunderstore plugin compatibility intentionally dropped.
 12. ✅ Instant startup intro skip: any button skips the splash chain and main-menu intro.
+13. ✅ Privacy: Unity crash reporting, legacy Unity Analytics and UGS
+    analytics/telemetry uploads are disabled; all logs remain local.

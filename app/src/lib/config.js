@@ -173,6 +173,7 @@ export const FEATURE_LABELS = {
   'dynamic-split-screen': 'Dynamic split screen',
   'dialogue-no-freeze': 'Dialogue no-freeze',
   'intro-skip': 'Intro skip',
+  'telemetry-disabled': 'No crash/analytics upload',
   'bulk-tithes': 'Bulk tithes',
 };
 
