@@ -26,6 +26,8 @@ namespace RemotePlayEnhanced
         private static Type _summaryType;
         private static Type _wheelType;
         private static Type _conversationType;
+        private static Type _dialogueType;
+        private static Type _letterBoxType;
         private static Type _uiMenuBaseType;
         private static FieldInfo _containerField;
         private static FieldInfo _canvasField;
@@ -34,6 +36,10 @@ namespace RemotePlayEnhanced
         private static FieldInfo _wheelCanvasField;
         private static FieldInfo _conversationWheelField;
         private static FieldInfo _conversationSpeechField;
+        private static FieldInfo _dialogueInstanceField;
+        private static FieldInfo _dialogueControlCameraField;
+        private static MethodInfo _cameraConversationMode;
+        private static MethodInfo _letterBoxHide;
         private static FieldInfo _coopActive;
         private static FieldInfo _playerInstance;
         private static FieldInfo _interactionPlayer;
@@ -72,9 +78,17 @@ namespace RemotePlayEnhanced
         private static bool _conversationSaved;
         private static bool _conversationOpen;
 
+        private static GameObject _dialogueRootObject;
+        private static Transform _dialogueRoot;
+        private static Canvas _dialogueCanvas;
+        private static Vector3 _dialogueOriginalPosition;
+        private static Vector3 _dialogueOriginalScale;
+        private static bool _dialogueSaved;
+        private static bool _dialogueOpen;
+
         internal static bool SummaryOpen
         {
-            get { return _summaryOpen || _wheelOpen || _conversationOpen; }
+            get { return _summaryOpen || _wheelOpen || _conversationOpen || _dialogueOpen; }
         }
 
         internal static bool LocalUiOpen { get { return SummaryOpen; } }
@@ -102,6 +116,11 @@ namespace RemotePlayEnhanced
             _conversationCanvas = null;
             _conversationSaved = false;
             _conversationOpen = false;
+            _dialogueRootObject = null;
+            _dialogueRoot = null;
+            _dialogueCanvas = null;
+            _dialogueSaved = false;
+            _dialogueOpen = false;
 
             try
             {
@@ -229,6 +248,39 @@ namespace RemotePlayEnhanced
                     _getGameManager = AccessTools.Method(gameManager, "GetInstance");
                     _setCameraOffset = AccessTools.Method(
                         gameManager, "CameraSetOffset", new[] { typeof(Vector3) });
+                    _cameraConversationMode = AccessTools.Method(
+                        gameManager, "CameraSetConversationMode", new[] { typeof(bool) });
+                }
+
+                _letterBoxType = AccessTools.TypeByName("LetterBox");
+                if (_letterBoxType != null)
+                {
+                    _letterBoxHide = AccessTools.Method(
+                        _letterBoxType, "Hide", new[] { typeof(bool) });
+                }
+
+                _dialogueType = AccessTools.TypeByName("MMTools.MMConversation");
+                if (_dialogueType != null)
+                {
+                    _dialogueInstanceField = AccessTools.Field(_dialogueType, "Instance");
+                    _dialogueControlCameraField = AccessTools.Field(_dialogueType, "ControlCamera");
+                    MethodInfo playDialogue = AccessTools.Method(_dialogueType, "Play");
+                    if (playDialogue != null)
+                    {
+                        MethodInfo dialoguePostfix = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "DialoguePostfix", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(playDialogue, postfix: new HarmonyMethod(dialoguePostfix));
+                    }
+
+                    MethodInfo closeDialogue = AccessTools.Method(_dialogueType, "Close");
+                    MethodInfo closeImmediately = AccessTools.Method(
+                        _dialogueType, "CloseImmediately");
+                    MethodInfo dialogueClosed = typeof(FollowerInteractionUiFeature).GetMethod(
+                        "DialogueClosed", BindingFlags.Static | BindingFlags.NonPublic);
+                    if (closeDialogue != null)
+                        _harmony.Patch(closeDialogue, prefix: new HarmonyMethod(dialogueClosed));
+                    if (closeImmediately != null)
+                        _harmony.Patch(closeImmediately, prefix: new HarmonyMethod(dialogueClosed));
                 }
 
                 Active = true;
@@ -312,6 +364,105 @@ namespace RemotePlayEnhanced
             }
         }
 
+        private static void DialoguePostfix()
+        {
+            if (!Active || !CoopActive())
+                return;
+
+            try
+            {
+                _dialogueOpen = true;
+                Time.timeScale = 1f;
+                if (_dialogueControlCameraField != null)
+                    _dialogueControlCameraField.SetValue(null, false);
+
+                SetConversationMode(false);
+                ResetCameraOffset();
+                HideLetterbox();
+
+                _dialogueRootObject = _dialogueInstanceField == null
+                    ? null
+                    : _dialogueInstanceField.GetValue(null) as GameObject;
+                _dialogueRoot = _dialogueRootObject == null
+                    ? null
+                    : _dialogueRootObject.transform;
+                _dialogueCanvas = _dialogueRootObject == null
+                    ? null
+                    : _dialogueRootObject.GetComponentInParent<Canvas>();
+
+                if (_dialogueRoot != null)
+                {
+                    _dialogueOriginalPosition = _dialogueRoot.localPosition;
+                    _dialogueOriginalScale = _dialogueRoot.localScale;
+                    _dialogueSaved = true;
+                }
+
+                Plugin.Log.LogInfo(
+                    "FollowerUI: local dialogue for " + PlayerName() + ".");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FollowerUI dialogue failed: " + e.Message);
+            }
+        }
+
+        private static void DialogueClosed()
+        {
+            if (!_dialogueOpen)
+                return;
+
+            try
+            {
+                if (_dialogueRoot != null && _dialogueSaved)
+                {
+                    _dialogueRoot.localPosition = _dialogueOriginalPosition;
+                    _dialogueRoot.localScale = _dialogueOriginalScale;
+                }
+            }
+            catch (Exception)
+            {
+                // The dialogue root may already be inactive.
+            }
+
+            _dialogueOpen = false;
+            _dialogueSaved = false;
+            _dialogueRoot = null;
+            _dialogueRootObject = null;
+            _dialogueCanvas = null;
+        }
+
+        private static void SetConversationMode(bool value)
+        {
+            if (_getGameManager == null || _cameraConversationMode == null)
+                return;
+
+            try
+            {
+                object manager = _getGameManager.Invoke(null, null);
+                if (manager != null)
+                    _cameraConversationMode.Invoke(manager, new object[] { value });
+            }
+            catch (Exception)
+            {
+                // Camera mode is best-effort.
+            }
+        }
+
+        private static void HideLetterbox()
+        {
+            if (_letterBoxHide == null)
+                return;
+
+            try
+            {
+                _letterBoxHide.Invoke(null, new object[] { false });
+            }
+            catch (Exception)
+            {
+                // Letterbox may not exist in this scene.
+            }
+        }
+
         private static void ConversationPostfix(MonoBehaviour __instance)
         {
             if (!Active || !CoopActive())
@@ -366,6 +517,11 @@ namespace RemotePlayEnhanced
             }
 
             _conversationOpen = false;
+            _dialogueRootObject = null;
+            _dialogueRoot = null;
+            _dialogueCanvas = null;
+            _dialogueSaved = false;
+            _dialogueOpen = false;
             _conversationSaved = false;
             _conversationInstance = null;
             _conversationWheel = null;
@@ -432,6 +588,11 @@ namespace RemotePlayEnhanced
             _conversationCanvas = null;
             _conversationSaved = false;
             _conversationOpen = false;
+            _dialogueRootObject = null;
+            _dialogueRoot = null;
+            _dialogueCanvas = null;
+            _dialogueSaved = false;
+            _dialogueOpen = false;
             _wheelSaved = false;
             _wheelInstance = null;
             _wheelContainer = null;
@@ -508,6 +669,12 @@ namespace RemotePlayEnhanced
         {
             if (!Active)
                 return;
+
+            if (_dialogueOpen && _dialogueRoot != null)
+            {
+                Place(_dialogueRoot, _dialogueOriginalScale, _dialogueCanvas);
+                return;
+            }
 
             if (_conversationOpen && _conversationWheel != null)
             {

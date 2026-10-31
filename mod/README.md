@@ -119,10 +119,10 @@ visible but unable to advance.
 
 ### Local follower interaction
 
-Follower conversations use `ConversationManager.NewConversation`, which calls
-`CameraSetConversationMode(true)` and positions a speech bubble/option wheel
-using the shared main camera. The follower command wheel and summary are also
-covered.
+Follower conversations use `MMConversation.Play` and `ConversationManager`.
+`MMConversation.Play` sets `ControlCamera`, and the conversation path calls
+`CameraSetConversationMode(true)`, shows the letterbox and lets the split
+director merge. The follower command wheel and summary are also covered.
 
 In co-op the mod restores time and the camera offset, keeps split screen alive,
 and repositions the conversation wheel, interaction wheel and summary above the
