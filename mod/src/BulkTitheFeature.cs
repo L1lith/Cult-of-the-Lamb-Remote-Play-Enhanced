@@ -27,6 +27,7 @@ namespace RemotePlayEnhanced
         internal static string Reason { get; private set; }
 
         private static FieldInfo _followersField;
+        private static FieldInfo _followerFollowersField;
         private static MethodInfo _brainGetter;
         private static FieldInfo _statsField;
         private static MethodInfo _paidTithesGetter;
@@ -92,6 +93,7 @@ namespace RemotePlayEnhanced
                     return;
                 }
                 _brainGetter = AccessTools.PropertyGetter(follower, "Brain");
+                _followerFollowersField = AccessTools.Field(follower, "Followers");
 
                 Type brain = AccessTools.TypeByName("FollowerBrain");
                 if (brain != null)
@@ -275,11 +277,8 @@ namespace RemotePlayEnhanced
                     GroupExtortRadius,
                     host);
 
-                if (collected > 0)
-                {
-                    Plugin.Log.LogInfo(
-                        "Tithes: group extort collected from " + collected + " followers.");
-                }
+                Plugin.Log.LogInfo(
+                    "Tithes: group extort scanned around host; collected=" + collected + ".");
             }
             catch (Exception e)
             {
@@ -295,7 +294,11 @@ namespace RemotePlayEnhanced
             float radius,
             Component excluded)
         {
-            IList followers = _followersField.GetValue(null) as IList;
+            IList followers = _followerFollowersField == null
+                ? null
+                : _followerFollowersField.GetValue(null) as IList;
+            if (followers == null)
+                followers = _followersField.GetValue(null) as IList;
             if (followers == null)
                 return 0;
 
