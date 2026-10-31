@@ -25,12 +25,15 @@ namespace RemotePlayEnhanced
         private static Type _interactionType;
         private static Type _summaryType;
         private static Type _wheelType;
+        private static Type _conversationType;
         private static Type _uiMenuBaseType;
         private static FieldInfo _containerField;
         private static FieldInfo _canvasField;
         private static FieldInfo _summaryCanvasField;
         private static FieldInfo _wheelContainerField;
         private static FieldInfo _wheelCanvasField;
+        private static FieldInfo _conversationWheelField;
+        private static FieldInfo _conversationSpeechField;
         private static FieldInfo _coopActive;
         private static FieldInfo _playerInstance;
         private static FieldInfo _interactionPlayer;
@@ -61,7 +64,20 @@ namespace RemotePlayEnhanced
         private static bool _wheelSaved;
         private static bool _wheelOpen;
 
-        internal static bool SummaryOpen { get { return _summaryOpen || _wheelOpen; } }
+        private static MonoBehaviour _conversationInstance;
+        private static GameObject _conversationWheel;
+        private static Canvas _conversationCanvas;
+        private static Vector3 _conversationOriginalPosition;
+        private static Vector3 _conversationOriginalScale;
+        private static bool _conversationSaved;
+        private static bool _conversationOpen;
+
+        internal static bool SummaryOpen
+        {
+            get { return _summaryOpen || _wheelOpen || _conversationOpen; }
+        }
+
+        internal static bool LocalUiOpen { get { return SummaryOpen; } }
 
         internal static void Install()
         {
@@ -81,6 +97,11 @@ namespace RemotePlayEnhanced
             _wheelCanvas = null;
             _wheelSaved = false;
             _wheelOpen = false;
+            _conversationInstance = null;
+            _conversationWheel = null;
+            _conversationCanvas = null;
+            _conversationSaved = false;
+            _conversationOpen = false;
 
             try
             {
@@ -174,6 +195,34 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                _conversationType = AccessTools.TypeByName("ConversationManager");
+                if (_conversationType != null)
+                {
+                    _conversationWheelField = AccessTools.Field(_conversationType, "OptionWheel");
+                    _conversationSpeechField = AccessTools.Field(_conversationType, "SpeechBubble");
+
+                    MethodInfo newConversation = AccessTools.Method(
+                        _conversationType, "NewConversation");
+                    MethodInfo endConversation = AccessTools.Method(
+                        _conversationType, "EndConversation");
+                    if (newConversation != null)
+                    {
+                        MethodInfo conversationPostfix = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "ConversationPostfix", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(
+                            newConversation,
+                            postfix: new HarmonyMethod(conversationPostfix));
+                    }
+                    if (endConversation != null)
+                    {
+                        MethodInfo conversationClosed = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "ConversationClosed", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(
+                            endConversation,
+                            prefix: new HarmonyMethod(conversationClosed));
+                    }
+                }
+
                 Type gameManager = AccessTools.TypeByName("GameManager");
                 if (gameManager != null)
                 {
@@ -263,6 +312,66 @@ namespace RemotePlayEnhanced
             }
         }
 
+        private static void ConversationPostfix(MonoBehaviour __instance)
+        {
+            if (!Active || !CoopActive())
+                return;
+
+            try
+            {
+                _conversationInstance = __instance;
+                _conversationOpen = true;
+                Time.timeScale = 1f;
+                ResetCameraOffset();
+
+                _conversationWheel = _conversationWheelField == null
+                    ? null
+                    : _conversationWheelField.GetValue(__instance) as GameObject;
+                _conversationCanvas = _conversationWheel == null
+                    ? null
+                    : _conversationWheel.GetComponentInParent<Canvas>();
+
+                if (_conversationWheel != null)
+                {
+                    _conversationOriginalPosition = _conversationWheel.transform.localPosition;
+                    _conversationOriginalScale = _conversationWheel.transform.localScale;
+                    _conversationSaved = true;
+                }
+
+                Plugin.Log.LogInfo(
+                    "FollowerUI: local conversation for " + PlayerName() + ".");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FollowerUI conversation failed: " + e.Message);
+            }
+        }
+
+        private static void ConversationClosed()
+        {
+            if (!_conversationOpen)
+                return;
+
+            try
+            {
+                if (_conversationWheel != null && _conversationSaved)
+                {
+                    _conversationWheel.transform.localPosition = _conversationOriginalPosition;
+                    _conversationWheel.transform.localScale = _conversationOriginalScale;
+                }
+            }
+            catch (Exception)
+            {
+                // EndConversation can run while the UI is being destroyed.
+            }
+
+            _conversationOpen = false;
+            _conversationSaved = false;
+            _conversationInstance = null;
+            _conversationWheel = null;
+            _conversationCanvas = null;
+        }
+
         private static void WheelPostfix(MonoBehaviour __instance)
         {
             if (!Active || !CoopActive())
@@ -318,6 +427,11 @@ namespace RemotePlayEnhanced
             }
 
             _wheelOpen = false;
+            _conversationInstance = null;
+            _conversationWheel = null;
+            _conversationCanvas = null;
+            _conversationSaved = false;
+            _conversationOpen = false;
             _wheelSaved = false;
             _wheelInstance = null;
             _wheelContainer = null;
@@ -394,6 +508,16 @@ namespace RemotePlayEnhanced
         {
             if (!Active)
                 return;
+
+            if (_conversationOpen && _conversationWheel != null)
+            {
+                Place(
+                    _conversationWheel.transform,
+                    _conversationOriginalScale,
+                    _conversationCanvas,
+                    0.85f);
+                return;
+            }
 
             if (_wheelOpen && _wheelContainer != null)
             {
