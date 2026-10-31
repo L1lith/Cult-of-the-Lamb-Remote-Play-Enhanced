@@ -11,9 +11,10 @@ app/src-tauri/core/target/
 app/src-tauri/gen/
 node_modules/
 
-# Bundled mod DLL (CI copies the built artifact in)
-app/src-tauri/resources/**/*.dll
-app/src-tauri/resources/**/*.pdb
+# Standalone bundle is assembled by CI or locally. Keep only the placeholders.
+app/src-tauri/resources/bundle/**
+!app/src-tauri/resources/bundle/.gitkeep
+!app/src-tauri/resources/bundle/RemotePlayEnhanced/.gitkeep
 
 # Local tooling
 .vs/
