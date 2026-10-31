@@ -920,7 +920,12 @@ namespace RemotePlayEnhanced
                                && _dialogueIsPlayingField.GetValue(null) is bool
                                && (bool)_dialogueIsPlayingField.GetValue(null);
                 if (playing && !_dialogueInitialized)
+                {
+                    Plugin.Log.LogInfo(
+                        "FollowerUI: isPlaying fallback; active=" + Active
+                        + " coop=" + CoopActive());
                     EnsureLocalDialogue();
+                }
                 else if (!playing && _dialogueOpen)
                     EndLocalDialogue();
             }
