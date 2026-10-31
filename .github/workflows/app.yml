@@ -45,7 +45,7 @@ jobs:
       - name: Assemble standalone bundle
         run: |
           mkdir -p dist/bundle/RemotePlayEnhanced
-          cp loader/winhttp.dll loader/doorstop_config.ini dist/bundle/
+          cp loader/winhttp.dll loader/doorstop_config.ini loader/.doorstop_version dist/bundle/
           cp mod/bin/Release/RemotePlayEnhanced.dll \
              mod/bin/Release/0Harmony.dll \
              dist/bundle/RemotePlayEnhanced/

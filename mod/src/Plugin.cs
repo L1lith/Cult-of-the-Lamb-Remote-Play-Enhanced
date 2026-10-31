@@ -30,6 +30,8 @@ namespace RemotePlayEnhanced
 
         private static bool _tickFailureLogged;
         private static bool _awakeCompleted;
+        private static bool _lastReportedResized;
+        private static bool _firstUpdateLogged;
 
         private void Awake()
         {
@@ -75,12 +77,24 @@ namespace RemotePlayEnhanced
             BulkTitheFeature.Install(CotlmpPresent);
 
             WriteCapabilityReport();
+            _lastReportedResized = FourPlayerFeature.Resized;
+        }
+
+        private void Start()
+        {
+            Log.LogInfo("Plugin started");
         }
 
         private void Update()
         {
             if (Settings == null)
                 return;
+
+            if (!_firstUpdateLogged)
+            {
+                _firstUpdateLogged = true;
+                Log.LogInfo("Update loop running");
+            }
 
             try
             {
@@ -91,6 +105,12 @@ namespace RemotePlayEnhanced
 
                 if (Settings.EnableBulkTithes.Value && Settings.BulkTitheKey.Value.IsDown())
                     BulkTitheFeature.Activate(Settings);
+
+                if (FourPlayerFeature.Resized != _lastReportedResized)
+                {
+                    _lastReportedResized = FourPlayerFeature.Resized;
+                    WriteCapabilityReport();
+                }
             }
             catch (Exception e)
             {
@@ -196,7 +216,7 @@ namespace RemotePlayEnhanced
                 fourPlayerState = FeatureStatus.Unavailable;
             else if (FourPlayerFeature.Resized && FourPlayerFeature.HotJoinAvailable)
                 fourPlayerState = FeatureStatus.Active;
-            else if (FourPlayerFeature.Resized)
+            else if (FourPlayerFeature.HotJoinAvailable || FourPlayerFeature.Resized)
                 fourPlayerState = FeatureStatus.Degraded;
             else
                 fourPlayerState = FeatureStatus.Unavailable;

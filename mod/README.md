@@ -10,7 +10,7 @@ Extract the release zip into the game folder:
 
 ```
 Cult of the Lamb/
-  winhttp.dll                 Doorstop 3 proxy (public domain)
+  winhttp.dll                 Doorstop 4.5 proxy (LGPL-2.1)
   doorstop_config.ini         targetAssembly=RemotePlayEnhanced\Bootstrap.dll
   RemotePlayEnhanced/
     Bootstrap.dll
@@ -44,12 +44,14 @@ constructor:
 AllPlayerGameObjects = new GameObject[2];
 ```
 
-Everything downstream indexes that array, so at startup the mod replaces it
-with one sized for four slots. Once vanilla co-op is active, the mod calls
-the game's own `HandleCoopCreation` routine once a second; that routine walks
-the unclaimed slots, checks the matching Rewired player for joysticks and
-spawns a guest per controller. It exists in the shipped assembly but has no
-callers, so the pause-menu flow cannot reach it on its own.
+Everything downstream indexes that array. The mod deliberately does **not**
+resize it during assembly load: some game initialisation paths expect the
+vanilla two-player array until a co-op session exists. Once `CoopActive` is
+true, the mod replaces it with one sized for four slots, then calls the game's
+own `HandleCoopCreation` routine once a second. That routine walks the
+unclaimed slots, checks the matching Rewired player for joysticks and spawns a
+guest per controller. It exists in the shipped assembly but has no callers, so
+the pause-menu flow cannot reach it on its own.
 
 The first guest is still added through the pause menu (the vanilla assign-input
 flow); guests 3 and 4 hot-join automatically. The active count is therefore
@@ -128,8 +130,8 @@ conversations and letterboxed cutscenes are ignored.
 
 `Bootstrap.dll` implements both Doorstop entry points:
 
-- `Doorstop.Loader.Main` for Doorstop 3;
-- `Doorstop.Entrypoint.Start` for Doorstop 4.
+- `Doorstop.Entrypoint.Start` for Doorstop 4.5;
+- `Doorstop.Loader.Main` as a legacy Doorstop 3 entry point.
 
 It installs an `AssemblyResolve` handler so the mod, Harmony and any future
 dependency load from the mod folder, then waits for

@@ -98,7 +98,7 @@ file. The mod reloads settings at startup, so restart the game after saving.
 
 ```
 Cult of the Lamb/
-  winhttp.dll                 Doorstop 3 proxy (public domain)
+  winhttp.dll                 Doorstop 4.5 proxy (LGPL-2.1)
   doorstop_config.ini         targetAssembly=RemotePlayEnhanced\Bootstrap.dll
   RemotePlayEnhanced/
     Bootstrap.dll             Doorstop entry point

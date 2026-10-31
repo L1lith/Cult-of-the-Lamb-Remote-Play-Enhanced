@@ -42,6 +42,7 @@ namespace RemotePlayEnhanced
         private static int _target;
         private static int _lastTick;
         private static bool _loggedFailure;
+        private static bool _resizeLogged;
 
         internal static void Install(bool cotlmpPresent)
         {
@@ -49,6 +50,8 @@ namespace RemotePlayEnhanced
             HotJoinAvailable = false;
             Reason = null;
             _loggedFailure = false;
+            _resizeLogged = false;
+            _lastTick = 0;
 
             try
             {
@@ -99,18 +102,15 @@ namespace RemotePlayEnhanced
             if (gameManager != null)
                 _inMenu = AccessTools.Field(gameManager, "InMenu");
 
-            if (!Resize())
-            {
-                Reason = "could not replace AllPlayerGameObjects";
-                return;
-            }
-
-            Resized = true;
+            // Do not touch the static array during assembly load. Some game
+            // initialisation paths expect the vanilla two-player array until
+            // co-op actually starts; resizing early can stall the boot scene.
+            Resized = false;
             HotJoinAvailable = _handleCreation != null;
 
             Reason = HotJoinAvailable
-                ? "raised player slots to " + MaxPlayers + "; hot-join enabled"
-                : "raised player slots to " + MaxPlayers + "; hot-join routine missing";
+                ? "capacity ready; slots raise when co-op starts"
+                : "hot-join routine missing";
 
             Plugin.Log.LogInfo("FourPlayer: " + Reason);
         }
@@ -146,7 +146,7 @@ namespace RemotePlayEnhanced
         /// </summary>
         internal static void Tick()
         {
-            if (!Resized || !HotJoinAvailable)
+            if (!HotJoinAvailable)
                 return;
 
             int now = Environment.TickCount;
@@ -173,6 +173,20 @@ namespace RemotePlayEnhanced
 
                 if (_isSpawning != null && IsTrue(_isSpawning.Invoke(manager, null)))
                     return;
+
+                if (!Resized)
+                {
+                    if (!Resize())
+                        return;
+
+                    Resized = true;
+                    if (!_resizeLogged)
+                    {
+                        _resizeLogged = true;
+                        Plugin.Log.LogInfo(
+                            "FourPlayer: co-op active; raised player slots to " + MaxPlayers);
+                    }
+                }
 
                 Array slots = _allPlayers.GetValue(null) as Array;
                 if (slots == null)

@@ -6,9 +6,9 @@ using UnityEngine;
 namespace Doorstop
 {
     /// <summary>
-    /// Doorstop 3 entry point. Doorstop loads this assembly before Unity starts
-    /// and calls <see cref="Main"/>; Unity then calls the runtime-initialize
-    /// methods once the engine is ready.
+    /// Doorstop entry point. Doorstop 4.5 calls <see cref="Entrypoint.Start"/>;
+    /// Doorstop 3 calls <see cref="Main"/>. Unity then calls the
+    /// runtime-initialize method once the engine is ready.
     /// </summary>
     public static class Loader
     {
@@ -23,18 +23,6 @@ namespace Doorstop
             Log("Doorstop entered; mod directory " + _modDirectory);
 
             AppDomain.CurrentDomain.AssemblyResolve += ResolveAssembly;
-            AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
-
-            // If Unity has already loaded the game assembly by the time
-            // Doorstop runs (unusual, but possible), start immediately.
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                if (assembly.GetName().Name == "Assembly-CSharp")
-                {
-                    StartMod();
-                    break;
-                }
-            }
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -56,6 +44,7 @@ namespace Doorstop
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AfterSceneLoad()
         {
+            Log("AfterSceneLoad reached");
             StartMod();
         }
 
@@ -79,25 +68,6 @@ namespace Doorstop
             catch (Exception e)
             {
                 Log("Mod start failed: " + e);
-            }
-        }
-
-        private static void OnAssemblyLoad(object sender, AssemblyLoadEventArgs args)
-        {
-            if (_componentAdded)
-                return;
-
-            try
-            {
-                if (args.LoadedAssembly.GetName().Name == "Assembly-CSharp")
-                {
-                    Log("Assembly-CSharp loaded; starting mod");
-                    StartMod();
-                }
-            }
-            catch (Exception e)
-            {
-                Log("Assembly load handler failed: " + e);
             }
         }
 
@@ -166,7 +136,7 @@ namespace Doorstop
     }
 
     /// <summary>
-    /// Doorstop 4 entry point, kept alongside the Doorstop 3 Loader.Main.
+    /// Doorstop 4 entry point; Doorstop 3 still uses Loader.Main.
     /// </summary>
     public static class Entrypoint
     {

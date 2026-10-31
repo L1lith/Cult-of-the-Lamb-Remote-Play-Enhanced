@@ -4,7 +4,7 @@ A standalone *Cult of the Lamb* mod that turns local co-op into a
 **4-player, dynamic split-screen** experience for **Steam Remote Play Together**,
 with a Tauri desktop app for installing, configuring and updating it.
 
-No BepInEx is used. The mod brings its own public-domain Doorstop proxy,
+No BepInEx is used. The mod brings its own Doorstop 4.5 proxy,
 bootstrap and Harmony runtime. That also means it does **not** load BepInEx
 plugins such as Thunderstore mods — the trade was made deliberately: standalone
 loading over third-party plugin compatibility. The bundled Doorstop proxy is
@@ -48,7 +48,7 @@ Architecture detail, asset locations and the atlas vocabulary are in
 
 ```
 docs/DESIGN.md        architecture and decisions (source of truth)
-loader/               Doorstop 3 proxy, config and public-domain license
+loader/               Doorstop 4.5 proxy, config and LGPL license
 mod/                  standalone mod — C#, Harmony 2
   src/
   bootstrap/          Doorstop entry point

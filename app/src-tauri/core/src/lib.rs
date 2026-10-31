@@ -13,6 +13,7 @@ pub const BOOTSTRAP_DLL: &str = "Bootstrap.dll";
 pub const HARMONY_DLL: &str = "0Harmony.dll";
 pub const LOADER_DLL: &str = "winhttp.dll";
 pub const DOORSTOP_CONFIG: &str = "doorstop_config.ini";
+pub const DOORSTOP_VERSION: &str = ".doorstop_version";
 pub const CONFIG_FILE: &str = "config.cfg";
 pub const LOADER_MARKER: &str = "loader.txt";
 
@@ -115,6 +116,11 @@ pub fn deploy_bundle(
         game_dir.join(DOORSTOP_CONFIG),
     )?;
 
+    let version_file = bundle_dir.join(DOORSTOP_VERSION);
+    if version_file.is_file() {
+        fs::copy(version_file, game_dir.join(DOORSTOP_VERSION))?;
+    }
+
     copy_tree(&source_mod, &mod_dir(game_dir), true)?;
 
     // Remove a stale bootstrap filename from older local test builds.
@@ -125,7 +131,7 @@ pub fn deploy_bundle(
 
     fs::write(
         mod_dir(game_dir).join(LOADER_MARKER),
-        b"Doorstop 3; targetAssembly=RemotePlayEnhanced\\Bootstrap.dll\n",
+        b"Doorstop 4.5; targetAssembly=RemotePlayEnhanced\\Bootstrap.dll\n",
     )?;
 
     Ok(mod_dir(game_dir))

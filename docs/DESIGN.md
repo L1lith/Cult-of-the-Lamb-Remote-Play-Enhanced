@@ -29,7 +29,7 @@ Steam caps Remote Play Together at 4 players. That is our limit.
 | 7 | Tithes | Always available, no doctrine gate, radius-based |
 | 8 | Version support | Attempt install on any game version; degrade, never crash |
 | 9 | Builds | GitHub Actions produces releases; local build for testing |
-| 10 | Toolchain | C# mod (Doorstop 3 + Harmony 2), Tauri + Rust shell, SolidJS UI |
+| 10 | Toolchain | C# mod (Doorstop 4.5 + Harmony 2), Tauri + Rust shell, SolidJS UI |
 
 ### Why COTLMP is not a dependency
 
@@ -284,7 +284,7 @@ The mod does not go through the interaction menu or the
 Requirement: install on any version; if a game update breaks us, rerun the app
 and it reinstalls.
 
-0. **Standalone loading.** The public-domain Doorstop 3 proxy loads
+0. **Standalone loading.** The Doorstop 4.5 proxy loads
    `RemotePlayEnhanced/Bootstrap.dll`; the bootstrap creates a `MonoBehaviour`
    after Unity's first scene loads. No BepInEx loader or HarmonyX assembly is
    involved; the mod ships original Harmony 2.
@@ -396,7 +396,7 @@ re-derive it.
 
 1. ✅ Design agreed (this document).
 2. ✅ Repo scaffold + mod loader, logs capability report.
-3. ✅ Player expansion 2 → 4: slot array resized, guests 3–4 hot-join via `HandleCoopCreation`.
+3. ✅ Player expansion 2 → 4: slot array resized after co-op becomes active, guests 3–4 hot-join via `HandleCoopCreation`.
 4. ✅ Camera director: `MERGED` + `SPLIT_2`, hysteresis, interpolation.
 5. ✅ `SPLIT_4` / 3-pane layout, conversation and menu merge, pause-safe transitions.
 6. ✅ Dialogue no-freeze + auto-exit.
@@ -404,4 +404,4 @@ re-derive it.
 8. ✅ Tauri app: install, toggles, capability display, launch, updater.
 9. ✅ CI workflows for the mod and the app matrix; release signing keys remain operator-supplied.
 10. ✅ Version-tolerance hardening: safe ticks, per-feature install gates, reported game build; validate in-game after the next game update.
-11. ✅ Standalone loader: Doorstop 3 + Bootstrap + original Harmony 2, no BepInEx; Thunderstore plugin compatibility intentionally dropped.
+11. ✅ Standalone loader: Doorstop 4.5 + Bootstrap + original Harmony 2, no BepInEx; Thunderstore plugin compatibility intentionally dropped.
