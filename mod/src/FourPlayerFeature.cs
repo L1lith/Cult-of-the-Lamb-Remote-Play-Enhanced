@@ -176,6 +176,17 @@ namespace RemotePlayEnhanced
                 if (_isSpawning != null && IsTrue(_isSpawning.Invoke(manager, null)))
                     return;
 
+                Array slots = _allPlayers.GetValue(null) as Array;
+                if (slots == null)
+                    return;
+
+                // The first guest is added by vanilla, including its summon
+                // animation. Do not resize or hot-join until that guest is
+                // actually present, or HandleCoopCreation races the animation
+                // and restarts it forever.
+                if (CountOccupied(slots) < 2)
+                    return;
+
                 if (!Resized)
                 {
                     if (!Resize())
@@ -186,11 +197,11 @@ namespace RemotePlayEnhanced
                     {
                         _resizeLogged = true;
                         Plugin.Log.LogInfo(
-                            "FourPlayer: co-op active; raised player slots to " + MaxPlayers);
+                            "FourPlayer: two players present; raised slots to " + MaxPlayers);
                     }
                 }
 
-                Array slots = _allPlayers.GetValue(null) as Array;
+                slots = _allPlayers.GetValue(null) as Array;
                 if (slots == null)
                     return;
                 if (slots.Length != _target && !Resize())
@@ -207,6 +218,18 @@ namespace RemotePlayEnhanced
             {
                 LogOnce(e);
             }
+        }
+
+        private static int CountOccupied(Array slots)
+        {
+            int count = 0;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots.GetValue(i) != null)
+                    count++;
+            }
+
+            return count;
         }
 
         private static bool IsTrue(FieldInfo field)
