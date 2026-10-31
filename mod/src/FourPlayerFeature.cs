@@ -180,11 +180,10 @@ namespace RemotePlayEnhanced
                 if (slots == null)
                     return;
 
-                // The first guest is added by vanilla, including its summon
-                // animation. Do not resize or hot-join until that guest is
-                // actually present, or HandleCoopCreation races the animation
-                // and restarts it forever.
-                if (CountOccupied(slots) < 2)
+                // CreateCoopPlayer inserts an inactive GameObject before the
+                // summon animation finishes. Counting non-null slots is not
+                // enough: wait until two players are actually active.
+                if (CountActive(slots) < 2)
                     return;
 
                 if (!Resized)
@@ -197,8 +196,13 @@ namespace RemotePlayEnhanced
                     {
                         _resizeLogged = true;
                         Plugin.Log.LogInfo(
-                            "FourPlayer: two players present; raised slots to " + MaxPlayers);
+                            "FourPlayer: two players active; raised slots to " + MaxPlayers);
                     }
+
+                    // Do not scan in the same tick as the resize. Give the
+                    // game a frame before looking for third/fourth controllers.
+                    _lastTick = now;
+                    return;
                 }
 
                 slots = _allPlayers.GetValue(null) as Array;
@@ -220,12 +224,19 @@ namespace RemotePlayEnhanced
             }
         }
 
-        private static int CountOccupied(Array slots)
+        private static int CountActive(Array slots)
         {
             int count = 0;
             for (int i = 0; i < slots.Length; i++)
             {
-                if (slots.GetValue(i) != null)
+                object slot = slots.GetValue(i);
+                if (slot == null)
+                    continue;
+
+                // Do not reference UnityEngine here: the policy harness uses
+                // simple objects. Production slots are GameObjects.
+                PropertyInfo activeSelf = slot.GetType().GetProperty("activeSelf");
+                if (activeSelf == null || (bool)activeSelf.GetValue(slot, null))
                     count++;
             }
 
