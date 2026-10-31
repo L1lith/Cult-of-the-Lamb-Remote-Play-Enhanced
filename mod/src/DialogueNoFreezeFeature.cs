@@ -29,6 +29,8 @@ namespace RemotePlayEnhanced
 
         internal static bool Active { get; private set; }
         internal static string Reason { get; private set; }
+        internal static bool IsCoopActive { get { return CoopActive(); } }
+        internal static bool Scripted { get { return _scripted; } }
 
         private static Harmony _harmony;
 

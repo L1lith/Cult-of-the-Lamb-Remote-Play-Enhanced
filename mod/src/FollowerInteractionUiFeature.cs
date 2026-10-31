@@ -42,6 +42,11 @@ namespace RemotePlayEnhanced
         private static FieldInfo _dialogueIsPlayingField;
         private static MethodInfo _cameraConversationMode;
         private static MethodInfo _letterBoxHide;
+        private static FieldInfo _letterBoxIsPlaying;
+        private static FieldInfo _cameraConversation;
+        private static FieldInfo _managerConversation;
+        private static Type _dialogueWheelType;
+        private static int _lastDebug;
         private static FieldInfo _biomeDepthField;
         private static FieldInfo _effectEnabledField;
         private static PropertyInfo _effectEnabledProperty;
@@ -272,7 +277,15 @@ namespace RemotePlayEnhanced
                 {
                     _cameraIsMovingField = AccessTools.Field(
                         cameraFollow, "<IsMoving>k__BackingField");
+                    _cameraConversation = AccessTools.Field(
+                        cameraFollow, "IN_CONVERSATION");
                 }
+
+                if (_conversationType != null)
+                    _managerConversation = AccessTools.Field(
+                        _conversationType, "IN_CONVERSATION");
+
+                _dialogueWheelType = AccessTools.TypeByName("MMTools.DialogueWheel");
 
                 Type biome = AccessTools.TypeByName("BiomeConstants");
                 if (biome != null)
@@ -293,6 +306,7 @@ namespace RemotePlayEnhanced
                 _letterBoxType = AccessTools.TypeByName("LetterBox");
                 if (_letterBoxType != null)
                 {
+                    _letterBoxIsPlaying = AccessTools.Field(_letterBoxType, "IsPlaying");
                     _letterBoxHide = AccessTools.Method(
                         _letterBoxType, "Hide", new[] { typeof(bool) });
                     MethodInfo letterBoxShow = AccessTools.Method(
@@ -442,12 +456,14 @@ namespace RemotePlayEnhanced
 
         private static bool LetterBoxShowPrefix()
         {
-            return !(Active && CoopActive() && (_dialogueOpen || _conversationOpen));
+            return !(Active && CoopActive()
+                     && !DialogueNoFreezeFeature.Scripted);
         }
 
         private static bool ConversationModePrefix(ref bool __0)
         {
-            if (Active && CoopActive() && (_dialogueOpen || _conversationOpen))
+            if (Active && CoopActive()
+                && !DialogueNoFreezeFeature.Scripted)
                 __0 = false;
             return true;
         }
@@ -616,7 +632,15 @@ namespace RemotePlayEnhanced
                 {
                     _cameraIsMovingField = AccessTools.Field(
                         cameraFollow, "<IsMoving>k__BackingField");
+                    _cameraConversation = AccessTools.Field(
+                        cameraFollow, "IN_CONVERSATION");
                 }
+
+                if (_conversationType != null)
+                    _managerConversation = AccessTools.Field(
+                        _conversationType, "IN_CONVERSATION");
+
+                _dialogueWheelType = AccessTools.TypeByName("MMTools.DialogueWheel");
 
                 Type biome = AccessTools.TypeByName("BiomeConstants");
                     UnityEngine.Object instance = biome == null
@@ -914,6 +938,16 @@ namespace RemotePlayEnhanced
             if (!Active)
                 return;
 
+            DebugSnapshot();
+
+            if (CoopActive() && IsConversationActive())
+            {
+                DisableDepthOfField();
+                ForceCameraStopped();
+                HideLetterbox();
+                SetConversationMode(false);
+            }
+
             try
             {
                 bool playing = _dialogueIsPlayingField != null
@@ -1028,6 +1062,104 @@ namespace RemotePlayEnhanced
             {
                 Plugin.Log.LogWarning("FollowerUI tick failed: " + e.Message);
                 _positioned = false;
+            }
+        }
+
+        private static bool IsConversationActive()
+        {
+            try
+            {
+                if (_dialogueIsPlayingField != null
+                    && _dialogueIsPlayingField.GetValue(null) is bool
+                    && (bool)_dialogueIsPlayingField.GetValue(null))
+                    return true;
+                if (_letterBoxIsPlaying != null
+                    && _letterBoxIsPlaying.GetValue(null) is bool
+                    && (bool)_letterBoxIsPlaying.GetValue(null))
+                    return true;
+                if (_managerConversation != null
+                    && _managerConversation.GetValue(null) is bool
+                    && (bool)_managerConversation.GetValue(null))
+                    return true;
+                object follow = CameraFollowInstance();
+                return _cameraConversation != null && follow != null
+                       && _cameraConversation.GetValue(follow) is bool
+                       && (bool)_cameraConversation.GetValue(follow);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static void DebugSnapshot()
+        {
+            int now = Environment.TickCount;
+            int elapsed = unchecked(now - _lastDebug);
+            if (elapsed < 2000 && elapsed > -2000)
+                return;
+
+            try
+            {
+                bool letter = _letterBoxIsPlaying != null
+                              && _letterBoxIsPlaying.GetValue(null) is bool
+                              && (bool)_letterBoxIsPlaying.GetValue(null);
+                bool mm = _dialogueIsPlayingField != null
+                          && _dialogueIsPlayingField.GetValue(null) is bool
+                          && (bool)_dialogueIsPlayingField.GetValue(null);
+                bool manager = _managerConversation != null
+                               && _managerConversation.GetValue(null) is bool
+                               && (bool)_managerConversation.GetValue(null);
+                object follow = CameraFollowInstance();
+                bool cameraConv = _cameraConversation != null && follow != null
+                                  && _cameraConversation.GetValue(follow) is bool
+                                  && (bool)_cameraConversation.GetValue(follow);
+
+                if (!letter && !mm && !manager && !cameraConv)
+                    return;
+
+                _lastDebug = now;
+                Plugin.Log.LogInfo(
+                    "FollowerUI debug: letter=" + letter
+                    + " mm=" + mm
+                    + " manager=" + manager
+                    + " cameraConv=" + cameraConv
+                    + " coop=" + CoopActive()
+                    + " scale=" + Time.timeScale);
+
+                LogPresent(_uiType);
+                LogPresent(_wheelType);
+                LogPresent(_summaryType);
+                LogPresent(_conversationType);
+                LogPresent(_dialogueType);
+                LogPresent(_dialogueWheelType);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogInfo("FollowerUI debug failed: " + e.Message);
+                _lastDebug = now;
+            }
+        }
+
+        private static void LogPresent(Type type)
+        {
+            if (type == null)
+                return;
+
+            try
+            {
+                UnityEngine.Object found = UnityEngine.Object.FindObjectOfType(type);
+                if (found == null)
+                    return;
+
+                Plugin.Log.LogInfo(
+                    "FollowerUI debug object: " + type.FullName
+                    + " name=" + found.name
+                    + " active=" + ((Component)found).gameObject.activeInHierarchy);
+            }
+            catch (Exception)
+            {
+                // Diagnostics only.
             }
         }
 
