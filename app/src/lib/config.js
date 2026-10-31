@@ -53,7 +53,7 @@ export const SCHEMA = [
     key: 'MergeDistance',
     path: ['camera', 'mergeDistance'],
     type: 'float',
-    default: 12,
+    default: 8,
     min: 1,
     max: 200,
     step: 0.5,
@@ -65,7 +65,7 @@ export const SCHEMA = [
     key: 'SplitDistance',
     path: ['camera', 'splitDistance'],
     type: 'float',
-    default: 18,
+    default: 10,
     min: 1,
     max: 200,
     step: 0.5,
@@ -172,6 +172,7 @@ export const FEATURE_LABELS = {
   'per-player-hud': 'Per-player HUD',
   'dynamic-split-screen': 'Dynamic split screen',
   'dialogue-no-freeze': 'Dialogue no-freeze',
+  'intro-skip': 'Intro skip',
   'bulk-tithes': 'Bulk tithes',
 };
 

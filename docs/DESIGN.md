@@ -406,3 +406,4 @@ re-derive it.
 9. ✅ CI workflows for the mod and the app matrix; release signing keys remain operator-supplied.
 10. ✅ Version-tolerance hardening: safe ticks, per-feature install gates, reported game build; validate in-game after the next game update.
 11. ✅ Standalone loader: Doorstop 4.5 + Bootstrap + original Harmony 2, no BepInEx; Thunderstore plugin compatibility intentionally dropped.
+12. ✅ Instant startup intro skip: any button skips the splash chain and main-menu intro.

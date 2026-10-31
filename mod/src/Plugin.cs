@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using HarmonyLib;
 using UnityEngine;
 
 namespace RemotePlayEnhanced
@@ -32,6 +34,8 @@ namespace RemotePlayEnhanced
         private static bool _awakeCompleted;
         private static bool _lastReportedResized;
         private static bool _firstUpdateLogged;
+        private static bool _featuresInstalled;
+        private static bool _installStarted;
 
         private void Awake()
         {
@@ -42,6 +46,8 @@ namespace RemotePlayEnhanced
             ModDirectory = ResolveModDirectory();
             Log = new ModLog(Path.Combine(ModDirectory, "RemotePlayEnhanced.log"));
             Log.LogInfo(Name + " " + Version + " loading from " + ModDirectory);
+
+            IntroSkipFeature.Install();
 
             string cotlmpPath;
             CotlmpPresent = DetectCotlmp(out cotlmpPath);
@@ -71,23 +77,76 @@ namespace RemotePlayEnhanced
                     + KnownUnityVersion + "); trying every target best-effort.");
             }
 
-            FourPlayerFeature.Install(CotlmpPresent);
-            SplitScreenFeature.Install(CotlmpPresent);
-            DialogueNoFreezeFeature.Install(CotlmpPresent);
-            BulkTitheFeature.Install(CotlmpPresent);
-
-            WriteCapabilityReport();
-            _lastReportedResized = FourPlayerFeature.Resized;
+            Log.LogInfo("Plugin awake; waiting for gameplay before installing features");
         }
 
         private void Start()
         {
             Log.LogInfo("Plugin started");
+            StartCoroutine(InstallWhenReady());
+        }
+
+        private IEnumerator InstallWhenReady()
+        {
+            if (_installStarted)
+                yield break;
+            _installStarted = true;
+
+            float deadline = Time.realtimeSinceStartup + 20f;
+            while (!IsGameReady() && Time.realtimeSinceStartup < deadline)
+                yield return new WaitForSecondsRealtime(0.5f);
+
+            if (!IsGameReady())
+                Log.LogWarning("Game readiness timed out; installing features best-effort.");
+
+            InstallFeatures();
+        }
+
+        private void InstallFeatures()
+        {
+            if (_featuresInstalled)
+                return;
+
+            FourPlayerFeature.Install(CotlmpPresent);
+            SplitScreenFeature.Install(CotlmpPresent);
+            DialogueNoFreezeFeature.Install(CotlmpPresent);
+            BulkTitheFeature.Install(CotlmpPresent);
+
+            _featuresInstalled = true;
+            WriteCapabilityReport();
+            _lastReportedResized = FourPlayerFeature.Resized;
+            Log.LogInfo("Feature installation complete");
+        }
+
+        private static bool IsGameReady()
+        {
+            try
+            {
+                if (Camera.main == null)
+                    return false;
+
+                Type playerFarming = AccessTools.TypeByName("PlayerFarming");
+                if (playerFarming == null)
+                    return false;
+
+                FieldInfo playersField = AccessTools.Field(playerFarming, "players");
+                if (playersField == null)
+                    return false;
+
+                var players = playersField.GetValue(null) as ICollection;
+                return players != null && players.Count > 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private void Update()
         {
-            if (Settings == null)
+            IntroSkipFeature.Tick();
+
+            if (Settings == null || !_featuresInstalled)
                 return;
 
             if (!_firstUpdateLogged)
@@ -120,7 +179,7 @@ namespace RemotePlayEnhanced
 
         private void LateUpdate()
         {
-            if (Settings == null)
+            if (Settings == null || !_featuresInstalled)
                 return;
 
             try
@@ -266,6 +325,10 @@ namespace RemotePlayEnhanced
                     "vanilla HUD has two heart groups; guests 3-4 share the second"),
                 new FeatureStatus(SplitScreenFeature.Id, splitState, splitReason),
                 new FeatureStatus(DialogueNoFreezeFeature.Id, dialogueState, dialogueReason),
+                new FeatureStatus(
+                    IntroSkipFeature.Id,
+                    IntroSkipFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable,
+                    IntroSkipFeature.Reason ?? "intro skip unavailable"),
                 new FeatureStatus(
                     BulkTitheFeature.Id,
                     !Settings.EnableBulkTithes.Value

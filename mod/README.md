@@ -89,6 +89,16 @@ fewer than two active players all force the merged view.
 The split-screen decision logic (`SplitScreenMath.cs`) is pure and unit-tested;
 the Unity layer only converts positions and applies the plan.
 
+### Startup intro skip
+
+`IntroSkipFeature` watches for any keyboard, mouse or Rewired controller
+button while `LoadMainMenu` is active. On the first press it stops the splash
+coroutine, hides the logo and controller screens, stops the Devolver video and
+starts the game's own `MMTransition.Play(..., "Main Menu", ...)` path. It then
+stops `MainMenuController`'s intro coroutine and calls `StartInput`, so the
+same press skips the menu intro as well. The feature is always enabled and
+has no config key.
+
 ### Dialogue no-freeze
 
 Vanilla freezes every player through two paths, both taking a

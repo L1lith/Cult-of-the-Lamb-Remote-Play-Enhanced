@@ -23,6 +23,19 @@ namespace Doorstop
             Log("Doorstop entered; mod directory " + _modDirectory);
 
             AppDomain.CurrentDomain.AssemblyResolve += ResolveAssembly;
+            AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
+
+            // Doorstop loads this assembly before Unity's attribute scan. If
+            // Assembly-CSharp is already present, start now; otherwise the
+            // load handler starts us once the game assembly appears.
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.GetName().Name == "Assembly-CSharp")
+                {
+                    StartMod();
+                    break;
+                }
+            }
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -68,6 +81,25 @@ namespace Doorstop
             catch (Exception e)
             {
                 Log("Mod start failed: " + e);
+            }
+        }
+
+        private static void OnAssemblyLoad(object sender, AssemblyLoadEventArgs args)
+        {
+            if (_componentAdded)
+                return;
+
+            try
+            {
+                if (args.LoadedAssembly.GetName().Name == "Assembly-CSharp")
+                {
+                    Log("Assembly-CSharp loaded; starting mod");
+                    StartMod();
+                }
+            }
+            catch (Exception e)
+            {
+                Log("Assembly load handler failed: " + e);
             }
         }
 

@@ -49,6 +49,7 @@ namespace RemotePlayEnhanced
         private static float _transitionSeconds = 0.25f;
         private static SplitScreenMath.Mode _mode = SplitScreenMath.Mode.Merged;
         private static float _timeInMode;
+        private static float _lastSpreadLog;
 
         private static readonly List<SplitScreenMath.Vec2> Positions = new List<SplitScreenMath.Vec2>(4);
         private static SplitScreenMath.Vec2[] _positionsArray = new SplitScreenMath.Vec2[0];
@@ -178,8 +179,19 @@ namespace RemotePlayEnhanced
                 // Common case: everyone is together. Skip the allocator.
                 float splitThreshold = Mathf.Max(
                     settings.MergeDistance.Value + 0.01f, settings.SplitDistance.Value);
-                if (_mode == SplitScreenMath.Mode.Merged && CurrentSpread() < splitThreshold)
+                float spread = CurrentSpread();
+                if (_mode == SplitScreenMath.Mode.Merged && spread < splitThreshold)
+                {
+                    if (Positions.Count >= 2
+                        && Time.realtimeSinceStartup - _lastSpreadLog > 5f)
+                    {
+                        _lastSpreadLog = Time.realtimeSinceStartup;
+                        Plugin.Log.LogInfo(
+                            "SplitScreen: merged at spread " + spread.ToString("F1")
+                            + " (split at " + splitThreshold.ToString("F1") + ")");
+                    }
                     return;
+                }
             }
 
             if (!_splitActive)
@@ -320,7 +332,7 @@ namespace RemotePlayEnhanced
             _splitActive = true;
             _mode = SplitScreenMath.Mode.Merged;
             _timeInMode = 0f;
-            Plugin.Log.LogInfo("SplitScreen: entering split mode.");
+            Plugin.Log.LogInfo("SplitScreen: entering split mode at spread " + CurrentSpread().ToString("F1") + ".");
         }
 
         private static void Apply(SplitScreenMath.Plan plan, Camera main, float deltaTime)

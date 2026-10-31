@@ -166,9 +166,9 @@ namespace RemotePlayEnhanced
                 ini.GetBool("Features", "BulkTithes", true));
 
             config.MergeDistance = new Setting<float>(
-                ini.GetFloat("Camera", "MergeDistance", 12f, 1f, 200f));
+                ini.GetFloat("Camera", "MergeDistance", 8f, 1f, 200f));
             config.SplitDistance = new Setting<float>(
-                ini.GetFloat("Camera", "SplitDistance", 18f, 1f, 200f));
+                ini.GetFloat("Camera", "SplitDistance", 10f, 1f, 200f));
             if (config.SplitDistance.Value <= config.MergeDistance.Value)
             {
                 config.SplitDistance.Value = config.MergeDistance.Value + 1f;
