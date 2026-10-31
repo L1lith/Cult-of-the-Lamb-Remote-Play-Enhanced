@@ -39,6 +39,7 @@ namespace RemotePlayEnhanced
         private static FieldInfo _conversationSpeechField;
         private static FieldInfo _dialogueInstanceField;
         private static FieldInfo _dialogueControlCameraField;
+        private static FieldInfo _dialogueIsPlayingField;
         private static MethodInfo _cameraConversationMode;
         private static MethodInfo _letterBoxHide;
         private static FieldInfo _biomeDepthField;
@@ -50,6 +51,7 @@ namespace RemotePlayEnhanced
         private static FieldInfo _cameraIsMovingField;
         private static FieldInfo _coopActive;
         private static FieldInfo _playerInstance;
+        private static FieldInfo _playersCount;
         private static FieldInfo _interactionPlayer;
         private static MethodInfo _getGameManager;
         private static MethodInfo _setCameraOffset;
@@ -93,6 +95,7 @@ namespace RemotePlayEnhanced
         private static Vector3 _dialogueOriginalScale;
         private static bool _dialogueSaved;
         private static bool _dialogueOpen;
+        private static bool _dialogueInitialized;
 
         internal static bool SummaryOpen
         {
@@ -129,6 +132,7 @@ namespace RemotePlayEnhanced
             _dialogueCanvas = null;
             _dialogueSaved = false;
             _dialogueOpen = false;
+            _dialogueInitialized = false;
 
             try
             {
@@ -153,7 +157,10 @@ namespace RemotePlayEnhanced
 
                 Type playerFarming = AccessTools.TypeByName("PlayerFarming");
                 if (playerFarming != null)
+                {
                     _playerInstance = AccessTools.Field(playerFarming, "Instance");
+                    _playersCount = AccessTools.Field(playerFarming, "playersCount");
+                }
 
                 _interactionType = AccessTools.TypeByName("interaction_FollowerInteraction");
                 if (_interactionType != null)
@@ -315,9 +322,11 @@ namespace RemotePlayEnhanced
                 {
                     _dialogueInstanceField = AccessTools.Field(_dialogueType, "Instance");
                     _dialogueControlCameraField = AccessTools.Field(_dialogueType, "ControlCamera");
+                    _dialogueIsPlayingField = AccessTools.Field(_dialogueType, "isPlaying");
                     MethodInfo playDialogue = AccessTools.Method(_dialogueType, "Play");
                     if (playDialogue != null)
                     {
+                        Plugin.Log.LogInfo("FollowerUI: MMConversation.Play patched.");
                         MethodInfo dialoguePrefix = typeof(FollowerInteractionUiFeature).GetMethod(
                             "DialoguePrefix", BindingFlags.Static | BindingFlags.NonPublic);
                         MethodInfo dialoguePostfix = typeof(FollowerInteractionUiFeature).GetMethod(
@@ -361,6 +370,7 @@ namespace RemotePlayEnhanced
 
         private static void ShowPostfix(MonoBehaviour __instance)
         {
+            Plugin.Log.LogInfo("FollowerUI: UIFollowerInteraction.Show hit.");
             if (!Active || !CoopActive())
                 return;
 
@@ -394,6 +404,7 @@ namespace RemotePlayEnhanced
 
         private static void SummaryPostfix(object __result)
         {
+            Plugin.Log.LogInfo("FollowerUI: ShowFollowerSummaryMenu hit.");
             if (!Active || !CoopActive())
                 return;
 
@@ -443,6 +454,9 @@ namespace RemotePlayEnhanced
 
         private static void DialoguePrefix()
         {
+            Plugin.Log.LogInfo(
+                "FollowerUI: dialogue prefix; active=" + Active
+                + " coop=" + CoopActive());
             if (Active && CoopActive())
                 _dialogueOpen = true;
         }
@@ -465,11 +479,20 @@ namespace RemotePlayEnhanced
 
         private static void DialoguePostfix()
         {
-            if (!Active || !CoopActive())
+            Plugin.Log.LogInfo(
+                "FollowerUI: dialogue postfix; active=" + Active
+                + " coop=" + CoopActive());
+            EnsureLocalDialogue();
+        }
+
+        private static void EnsureLocalDialogue()
+        {
+            if (!Active || !CoopActive() || _dialogueInitialized)
                 return;
 
             try
             {
+                _dialogueOpen = true;
                 _dialogueOpen = true;
                 Time.timeScale = 1f;
                 if (_dialogueControlCameraField != null)
@@ -498,6 +521,7 @@ namespace RemotePlayEnhanced
                     _dialogueSaved = true;
                 }
 
+                _dialogueInitialized = true;
                 Plugin.Log.LogInfo(
                     "FollowerUI: local dialogue for " + PlayerName() + ".");
             }
@@ -508,6 +532,11 @@ namespace RemotePlayEnhanced
         }
 
         private static void DialogueClosed()
+        {
+            EndLocalDialogue();
+        }
+
+        private static void EndLocalDialogue()
         {
             if (!_dialogueOpen)
                 return;
@@ -526,6 +555,7 @@ namespace RemotePlayEnhanced
             }
 
             _dialogueOpen = false;
+            _dialogueInitialized = false;
             _dialogueSaved = false;
             _dialogueRoot = null;
             _dialogueRootObject = null;
@@ -675,6 +705,7 @@ namespace RemotePlayEnhanced
 
         private static void ConversationPostfix(MonoBehaviour __instance)
         {
+            Plugin.Log.LogInfo("FollowerUI: ConversationManager.NewConversation hit.");
             if (!Active || !CoopActive())
                 return;
 
@@ -732,6 +763,7 @@ namespace RemotePlayEnhanced
             _dialogueCanvas = null;
             _dialogueSaved = false;
             _dialogueOpen = false;
+            _dialogueInitialized = false;
             _conversationSaved = false;
             _conversationInstance = null;
             _conversationWheel = null;
@@ -740,6 +772,7 @@ namespace RemotePlayEnhanced
 
         private static void WheelPostfix(MonoBehaviour __instance)
         {
+            Plugin.Log.LogInfo("FollowerUI: UIFollowerInteractionWheel.Play hit.");
             if (!Active || !CoopActive())
                 return;
 
@@ -803,6 +836,7 @@ namespace RemotePlayEnhanced
             _dialogueCanvas = null;
             _dialogueSaved = false;
             _dialogueOpen = false;
+            _dialogueInitialized = false;
             _wheelSaved = false;
             _wheelInstance = null;
             _wheelContainer = null;
@@ -879,6 +913,21 @@ namespace RemotePlayEnhanced
         {
             if (!Active)
                 return;
+
+            try
+            {
+                bool playing = _dialogueIsPlayingField != null
+                               && _dialogueIsPlayingField.GetValue(null) is bool
+                               && (bool)_dialogueIsPlayingField.GetValue(null);
+                if (playing && !_dialogueInitialized)
+                    EnsureLocalDialogue();
+                else if (!playing && _dialogueOpen)
+                    EndLocalDialogue();
+            }
+            catch (Exception)
+            {
+                // The dialogue fields may disappear during scene changes.
+            }
 
             if (_dialogueOpen)
             {
@@ -1004,9 +1053,33 @@ namespace RemotePlayEnhanced
 
         private static bool CoopActive()
         {
-            return _coopActive != null
-                   && _coopActive.GetValue(null) is bool
-                   && (bool)_coopActive.GetValue(null);
+            try
+            {
+                if (_coopActive != null
+                    && _coopActive.GetValue(null) is bool
+                    && (bool)_coopActive.GetValue(null))
+                    return true;
+            }
+            catch (Exception)
+            {
+                // Fall back to the player count below.
+            }
+
+            try
+            {
+                if (_playersCount != null)
+                {
+                    object value = _playersCount.GetValue(null);
+                    if (value is int && (int)value > 1)
+                        return true;
+                }
+            }
+            catch (Exception)
+            {
+                // Treat as solo if the field cannot be read.
+            }
+
+            return false;
         }
     }
 }

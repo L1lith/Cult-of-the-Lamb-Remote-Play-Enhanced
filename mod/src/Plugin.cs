@@ -188,8 +188,8 @@ namespace RemotePlayEnhanced
 
             try
             {
-                SplitScreenFeature.Tick(Settings, Time.deltaTime);
                 FollowerInteractionUiFeature.Tick();
+                SplitScreenFeature.Tick(Settings, Time.deltaTime);
             }
             catch (Exception e)
             {
