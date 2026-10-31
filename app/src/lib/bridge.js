@@ -43,11 +43,11 @@ export async function saveConfig(configText, gameDir = null) {
   return invoke('save_config', { configText, gameDir });
 }
 
-export async function deployMod(gameDir) {
+export async function deployMod(gameDir, replaceLoader = false) {
   if (!isTauri()) {
     throw new Error('Deploying the mod requires the desktop app.');
   }
-  return invoke('deploy_mod', { gameDir });
+  return invoke('deploy_mod', { gameDir, replaceLoader });
 }
 
 export async function launchGame() {

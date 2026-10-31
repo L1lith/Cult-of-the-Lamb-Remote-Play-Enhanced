@@ -110,8 +110,10 @@ Cult of the Lamb/
 ```
 
 If another `winhttp.dll` proxy is already present (for example from BepInEx),
-deployment refuses rather than overwriting it. Remove the old loader first, or
-use a clean game folder.
+the first install attempt stops and the UI offers **Back up and replace**. That
+renames the old `winhttp.dll` and `doorstop_config.ini` to
+`*.rpe-backup-<timestamp>` before installing the standalone loader. The old
+loader's files stay on disk but no longer load.
 
 ## Updater
 

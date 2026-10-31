@@ -106,23 +106,35 @@ fn save_config(game_dir: Option<String>, config_text: String) -> Result<SaveResu
 }
 
 #[tauri::command(rename_all = "camelCase")]
-fn deploy_mod(app: tauri::AppHandle, game_dir: String) -> Result<DeployResult, String> {
+fn deploy_mod(
+    app: tauri::AppHandle,
+    game_dir: String,
+    replace_loader: Option<bool>,
+) -> Result<DeployResult, String> {
     let bundle = bundled_bundle(&app)?;
     let game_dir = PathBuf::from(game_dir);
     if !game_dir.is_dir() {
         return Err(format!("Game folder does not exist: {}", game_dir.display()));
     }
 
-    let deployed = rpe_core::deploy_bundle(&game_dir, &bundle).map_err(|error| {
+    let replaced = replace_loader.unwrap_or(false);
+    let deployed = rpe_core::deploy_bundle(&game_dir, &bundle, replaced).map_err(|error| {
         format!("Could not install the standalone loader: {error}")
     })?;
 
     Ok(DeployResult {
         path: deployed.display().to_string(),
-        message: format!(
-            "Installed the standalone loader and mod into {}",
-            game_dir.display()
-        ),
+        message: if replaced {
+            format!(
+                "Backed up the previous loader and installed the standalone loader in {}",
+                game_dir.display()
+            )
+        } else {
+            format!(
+                "Installed the standalone loader and mod into {}",
+                game_dir.display()
+            )
+        },
     })
 }
 

@@ -24,8 +24,10 @@ Cult of the Lamb/
 The first launch creates `config.cfg` with defaults. The desktop app can write
 the same file and reinstall the bundle.
 
-If BepInEx is already installed, remove its `winhttp.dll` and
-`doorstop_config.ini` first (or use a clean game folder). Two Doorstop proxies
+If BepInEx is already installed, the app offers **Back up and replace** on the
+first install attempt: it renames the old `winhttp.dll` and
+`doorstop_config.ini` to `*.rpe-backup-<timestamp>` before installing this
+loader. For a manual install, do the same rename first — two Doorstop proxies
 cannot occupy the same `winhttp.dll`.
 
 This build does **not** load BepInEx plugins, so Thunderstore mods that depend

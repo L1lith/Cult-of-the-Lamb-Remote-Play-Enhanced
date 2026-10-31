@@ -89,6 +89,7 @@ export default function App() {
   const [unknownKeys, setUnknownKeys] = createSignal([]);
   const [overrideDir, setOverrideDir] = createSignal('');
   const [updateInfo, setUpdateInfo] = createSignal(null);
+  const [loaderConflict, setLoaderConflict] = createSignal(false);
 
   const dirty = createMemo(() => formatModConfig(config()) !== savedText());
   const validation = createMemo(() => validateConfig(config()));
@@ -110,6 +111,7 @@ export default function App() {
   };
 
   const refresh = async (preserveConfig = false) => {
+    setLoaderConflict(false);
     setBusy(true);
     try {
       const state = await getAppState(overrideDir() || undefined);
@@ -164,7 +166,7 @@ export default function App() {
     setStatus({ kind: 'idle', message: 'Defaults restored. Save to apply them.' });
   };
 
-  const deploy = async () => {
+  const deploy = async (replaceLoader = false) => {
     const state = appState();
     if (!state?.gameDir) {
       setStatus({ kind: 'error', message: 'Set the game folder first.' });
@@ -172,12 +174,22 @@ export default function App() {
     }
 
     setBusy(true);
+    setLoaderConflict(false);
     try {
-      const result = await deployMod(state.gameDir);
+      const result = await deployMod(state.gameDir, replaceLoader);
       setStatus({ kind: 'ok', message: result.message ?? 'Mod deployed.' });
       await refresh(true);
     } catch (error) {
-      setStatus({ kind: 'error', message: String(error) });
+      const message = String(error);
+      if (!replaceLoader && message.includes('different winhttp.dll')) {
+        setLoaderConflict(true);
+        setStatus({
+          kind: 'error',
+          message: 'Another loader is using winhttp.dll. Back it up and replace it to continue.',
+        });
+      } else {
+        setStatus({ kind: 'error', message });
+      }
     } finally {
       setBusy(false);
     }
@@ -309,7 +321,7 @@ export default function App() {
             <div class="actions">
               <button
                 class="button primary"
-                onClick={deploy}
+                onClick={() => deploy()}
                 disabled={busy()}
               >
                 Install / repair standalone mod
@@ -321,6 +333,32 @@ export default function App() {
                 Check for app updates
               </button>
             </div>
+
+            <Show when={loaderConflict()}>
+              <div class="warning">
+                <p>
+                  Another loader, most likely BepInEx, currently owns
+                  <code>winhttp.dll</code>. Replacing it disables that loader; its
+                  files stay on disk as a backup.
+                </p>
+                <div class="actions">
+                  <button
+                    class="button primary"
+                    onClick={() => deploy(true)}
+                    disabled={busy()}
+                  >
+                    Back up and replace
+                  </button>
+                  <button
+                    class="button ghost"
+                    onClick={() => setLoaderConflict(false)}
+                    disabled={busy()}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </Show>
           </Show>
 
           <Show when={updateInfo()?.available}>

@@ -14,6 +14,7 @@ pub const HARMONY_DLL: &str = "0Harmony.dll";
 pub const LOADER_DLL: &str = "winhttp.dll";
 pub const DOORSTOP_CONFIG: &str = "doorstop_config.ini";
 pub const CONFIG_FILE: &str = "config.cfg";
+pub const LOADER_MARKER: &str = "loader.txt";
 
 pub fn mod_dir(game_dir: &Path) -> PathBuf {
     game_dir.join(MOD_FOLDER)
@@ -45,6 +46,13 @@ pub fn mod_installed(game_dir: &Path) -> bool {
         && mod_dir(game_dir).join(BOOTSTRAP_DLL).is_file()
 }
 
+/// Marker written by our deploy. A partial install with a missing or stale
+/// doorstop config can then be repaired without treating our own proxy as a
+/// foreign loader.
+pub fn loader_marker(game_dir: &Path) -> bool {
+    mod_dir(game_dir).join(LOADER_MARKER).is_file()
+}
+
 pub fn read_capabilities(game_dir: &Path) -> Option<String> {
     fs::read_to_string(capabilities_path(game_dir)).ok()
 }
@@ -62,8 +70,14 @@ pub fn read_capabilities(game_dir: &Path) -> Option<String> {
 ///   0Harmony.dll
 /// ```
 ///
-/// The existing `config.cfg` is never overwritten.
-pub fn deploy_bundle(game_dir: &Path, bundle_dir: &Path) -> io::Result<PathBuf> {
+/// The existing `config.cfg` is never overwritten. If `replace_existing` is
+/// true and another loader owns `winhttp.dll`, the old proxy and config are
+/// renamed to `*.rpe-backup-<timestamp>` before the new ones are written.
+pub fn deploy_bundle(
+    game_dir: &Path,
+    bundle_dir: &Path,
+    replace_existing: bool,
+) -> io::Result<PathBuf> {
     let source_mod = bundle_dir.join(MOD_FOLDER);
     for required in [
         bundle_dir.join(LOADER_DLL),
@@ -81,11 +95,17 @@ pub fn deploy_bundle(game_dir: &Path, bundle_dir: &Path) -> io::Result<PathBuf> 
     }
 
     let destination_loader = game_dir.join(LOADER_DLL);
-    if destination_loader.exists() && !loader_installed(game_dir) {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "A different winhttp.dll proxy is already installed. Remove it before installing Remote Play Enhanced.",
-        ));
+    if destination_loader.exists()
+        && !loader_installed(game_dir)
+        && !loader_marker(game_dir)
+    {
+        if !replace_existing {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "A different winhttp.dll proxy is already installed. Close the game, then choose Back up and replace.",
+            ));
+        }
+        backup_existing_loader(game_dir)?;
     }
 
     fs::create_dir_all(game_dir)?;
@@ -103,7 +123,30 @@ pub fn deploy_bundle(game_dir: &Path, bundle_dir: &Path) -> io::Result<PathBuf> 
         let _ = fs::remove_file(stale);
     }
 
+    fs::write(
+        mod_dir(game_dir).join(LOADER_MARKER),
+        b"Doorstop 3; targetAssembly=RemotePlayEnhanced\\Bootstrap.dll\n",
+    )?;
+
     Ok(mod_dir(game_dir))
+}
+
+fn backup_existing_loader(game_dir: &Path) -> io::Result<()> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+
+    for name in [LOADER_DLL, DOORSTOP_CONFIG] {
+        let path = game_dir.join(name);
+        if !path.exists() {
+            continue;
+        }
+        let backup = game_dir.join(format!("{name}.rpe-backup-{stamp}"));
+        fs::rename(path, backup)?;
+    }
+
+    Ok(())
 }
 
 fn copy_tree(source: &Path, destination: &Path, keep_existing_cfg: bool) -> io::Result<()> {
@@ -157,13 +200,55 @@ mod tests {
         fs::create_dir_all(mod_dir(&game)).unwrap();
         fs::write(config_path(&game), b"user config").unwrap();
 
-        let deployed = deploy_bundle(&game, &bundle).unwrap();
+        let deployed = deploy_bundle(&game, &bundle, false).unwrap();
         assert_eq!(deployed, mod_dir(&game));
         assert!(loader_installed(&game));
         assert!(mod_installed(&game));
         assert!(game.join(LOADER_DLL).is_file());
         assert!(game.join(DOORSTOP_CONFIG).is_file());
+        assert!(loader_marker(&game));
         assert_eq!(fs::read(config_path(&game)).unwrap(), b"user config");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn deploy_backs_up_another_proxy_when_allowed() {
+        let root = temp_dir("backup");
+        let game = root.join("game");
+        let bundle = make_bundle(&root);
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(LOADER_DLL), b"bepinex proxy").unwrap();
+        fs::write(game.join(DOORSTOP_CONFIG), b"targetAssembly=BepInEx").unwrap();
+
+        deploy_bundle(&game, &bundle, true).unwrap();
+
+        assert_eq!(fs::read(game.join(LOADER_DLL)).unwrap(), b"doorstop");
+        assert!(loader_installed(&game));
+        let backups: Vec<_> = fs::read_dir(&game)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".rpe-backup-"))
+            .collect();
+        assert_eq!(backups.len(), 2, "expected both loader files backed up");
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn deploy_repairs_a_partial_install_with_our_marker() {
+        let root = temp_dir("partial");
+        let game = root.join("game");
+        let bundle = make_bundle(&root);
+        fs::create_dir_all(mod_dir(&game)).unwrap();
+        fs::write(game.join(LOADER_DLL), b"old doorstop").unwrap();
+        fs::write(mod_dir(&game).join(LOADER_MARKER), b"ours").unwrap();
+
+        deploy_bundle(&game, &bundle, false).unwrap();
+
+        assert_eq!(fs::read(game.join(LOADER_DLL)).unwrap(), b"doorstop");
+        assert!(loader_installed(&game));
 
         let _ = fs::remove_dir_all(root);
     }
@@ -176,7 +261,7 @@ mod tests {
         fs::create_dir_all(&game).unwrap();
         fs::write(game.join(LOADER_DLL), b"other loader").unwrap();
 
-        let error = deploy_bundle(&game, &bundle).unwrap_err();
+        let error = deploy_bundle(&game, &bundle, false).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
 
         let _ = fs::remove_dir_all(root);
@@ -188,7 +273,7 @@ mod tests {
         let game = root.join("game");
         fs::create_dir_all(&game).unwrap();
 
-        let error = deploy_bundle(&game, &root.join("nope")).unwrap_err();
+        let error = deploy_bundle(&game, &root.join("nope"), false).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
 
         let _ = fs::remove_dir_all(root);
