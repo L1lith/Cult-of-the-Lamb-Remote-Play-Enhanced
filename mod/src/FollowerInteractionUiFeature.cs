@@ -1156,6 +1156,22 @@ namespace RemotePlayEnhanced
             }
         }
 
+        private static int PlayersCount()
+        {
+            try
+            {
+                if (_playersCount != null
+                    && _playersCount.GetValue(null) is int count)
+                    return count;
+            }
+            catch (Exception)
+            {
+                // Diagnostics only.
+            }
+
+            return -1;
+        }
+
         private static bool ManagerConversation()
         {
             if (_managerConversation == null || _managerInstance == null)
@@ -1230,6 +1246,7 @@ namespace RemotePlayEnhanced
                     + " manager=" + manager
                     + " cameraConv=" + cameraConv
                     + " coop=" + CoopActive()
+                    + " players=" + PlayersCount()
                     + " scale=" + Time.timeScale);
 
                 LogPresent(_uiType);
