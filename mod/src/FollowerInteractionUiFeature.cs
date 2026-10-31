@@ -984,6 +984,9 @@ namespace RemotePlayEnhanced
 
             if (CoopActive() && IsConversationActive())
             {
+                if (_dialogueOpen && Time.timeScale == 0f)
+                    Time.timeScale = 1f;
+
                 DisableDepthOfField();
                 ForceCameraStopped();
                 HideLetterbox();

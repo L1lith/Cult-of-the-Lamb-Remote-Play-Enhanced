@@ -28,6 +28,22 @@ namespace RemotePlayEnhanced
 
         internal static bool Active { get; private set; }
         internal static bool IsSplitActive { get { return _splitActive; } }
+        internal static bool IsGameMenu
+        {
+            get
+            {
+                try
+                {
+                    return _inMenuField != null
+                           && _inMenuField.GetValue(null) is bool
+                           && (bool)_inMenuField.GetValue(null);
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
         internal static string Reason { get; private set; }
 
         private static FieldInfo _playersField;
@@ -385,10 +401,10 @@ namespace RemotePlayEnhanced
                 _hasOriginalRect = true;
             }
 
-            Vector3 centre = AveragePosition();
-            _cameraOffset = main.transform.position - new Vector3(centre.x, centre.y, 0f);
-            if (_cameraOffset.sqrMagnitude < 0.01f)
-                _cameraOffset = new Vector3(0f, 0f, -10f);
+            // Do not inherit the game's conversation/zoom camera offset here:
+            // it is usually centred on the talker and would mis-centre the
+            // other player's pane. Split cameras target player positions.
+            _cameraOffset = new Vector3(0f, 0f, main.transform.position.z);
 
             _cameraFollow = _cameraFollowInstance == null
                 ? null

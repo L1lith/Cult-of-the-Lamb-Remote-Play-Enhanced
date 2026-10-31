@@ -125,6 +125,19 @@ namespace RemotePlayEnhanced
                 newPatches += PatchConversationNew("GameManager");
                 newPatches += PatchConversationNew("CoopManager");
 
+                MethodInfo setAllStates = AccessTools.Method(
+                    _playerFarmingType, "SetStateForAllPlayers");
+                if (setAllStates != null)
+                {
+                    MethodInfo statePrefix = typeof(DialogueNoFreezeFeature).GetMethod(
+                        "SetStateForAllPlayersPrefix",
+                        BindingFlags.Static | BindingFlags.NonPublic);
+                    _harmony.Patch(
+                        setAllStates,
+                        prefix: new HarmonyMethod(statePrefix));
+                    newPatches += 1;
+                }
+
                 // Do not patch the end methods. Their bool argument is what
                 // restores every player with SetStateForAllPlayers(0, 0, null);
                 // clearing it leaves the player stuck in the interaction state.
@@ -175,6 +188,18 @@ namespace RemotePlayEnhanced
                 type, "OnConversationNew",
                 new[] { typeof(bool), typeof(bool), typeof(bool), _playerFarmingType });
             return Patch(target, "ConversationNewPrefix");
+        }
+
+        private static bool SetStateForAllPlayersPrefix(int __0)
+        {
+            // In co-op an ordinary interaction must not put every player into
+            // the inactive state; that is what removes controls and can make
+            // the split director lose a player. State 13 is Inactive.
+            return !(Active
+                     && Enabled()
+                     && CoopActive()
+                     && __0 == 13
+                     && !_scripted);
         }
 
         private static int Patch(MethodInfo target, string prefixName)
