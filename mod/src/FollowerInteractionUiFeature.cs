@@ -1017,6 +1017,7 @@ namespace RemotePlayEnhanced
                 ForceCameraStopped();
                 HideLetterbox();
                 SetConversationMode(false);
+                ResetCameraOffset();
 
                 int now = Environment.TickCount;
                 int elapsed = unchecked(now - _lastSuppressLog);

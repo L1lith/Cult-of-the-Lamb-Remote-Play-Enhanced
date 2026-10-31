@@ -177,6 +177,7 @@ namespace RemotePlayEnhanced
             {
                 if (Positions.Count == 1)
                     _singlePlayerSize = main.orthographicSize;
+                LogMergeReason("only " + Positions.Count + " positioned players");
                 Merge();
                 return;
             }
@@ -236,7 +237,18 @@ namespace RemotePlayEnhanced
 
             CopyPositions();
             SplitScreenMath.Config config = BuildConfig(main, settings);
-            config.ForceSplit = localConversation && Positions.Count >= 2;
+            config.ForceSplit = false;
+            if (localConversation)
+            {
+                // Conversation zoom shrinks the visible area. Keep the other
+                // player only within a small radius of the talker before
+                // splitting, and use that same smaller range for hysteresis.
+                float dialogueRange = Mathf.Max(2f, main.orthographicSize * 0.35f);
+                config.MergeDistance = Mathf.Min(
+                    config.MergeDistance, dialogueRange * 0.5f);
+                config.SplitDistance = Mathf.Min(
+                    config.SplitDistance, dialogueRange);
+            }
             SplitScreenMath.Plan plan = SplitScreenMath.Solve(
                 _positionsArray, _mode, _timeInMode, config);
 
@@ -275,7 +287,11 @@ namespace RemotePlayEnhanced
                 Component player = players[i] as Component;
                 if (player == null)
                     continue;
-                if (!player.gameObject.activeInHierarchy)
+                // During a local dialogue keep even a temporarily inactive
+                // player in the layout so the split director can still keep
+                // their pane centered instead of collapsing to one view.
+                if (!player.gameObject.activeInHierarchy
+                    && !FollowerInteractionUiFeature.SummaryOpen)
                     continue;
 
                 Vector3 position = player.transform.position;
@@ -498,6 +514,15 @@ namespace RemotePlayEnhanced
             camera.transform.rotation = main.transform.rotation;
             camera.enabled = false;
             return camera;
+        }
+
+        private static void LogMergeReason(string reason)
+        {
+            if (!FollowerInteractionUiFeature.SummaryOpen
+                && !DialogueNoFreezeFeature.IsCoopActive)
+                return;
+
+            Plugin.Log.LogInfo("SplitScreen: merge reason: " + reason + ".");
         }
 
         private static void Merge()
