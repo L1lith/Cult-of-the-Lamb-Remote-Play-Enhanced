@@ -85,6 +85,7 @@ Cult of the Lamb/
 | No telemetry uploads | Unity crash reports and analytics are disabled; logs stay local |
 | Local follower interaction | Follower menu floats by the interacting player and does not pause the game |
 | Split camera guard | Game camera zoom no longer fights the split view |
+| Boss areas merge | Boss rooms use one camera so the whole fight stays visible |
 | Split area culling | Off-screen player can see and interact with their area |
 | No dialogue freeze | Free movement during conversations; auto-exit when you walk away |
 | Bulk tithes | Collect every follower in radius at once; no doctrine requirement |

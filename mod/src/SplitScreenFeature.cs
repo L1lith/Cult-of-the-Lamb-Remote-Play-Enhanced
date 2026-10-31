@@ -68,6 +68,11 @@ namespace RemotePlayEnhanced
         private static float _timeInMode;
         private static float _lastSpreadLog;
         private static float _lastCameraDebug;
+        private static FieldInfo _bossHudInstance;
+        private static Type[] _bossAreaTypes;
+        private static int _lastBossCheck;
+        private static bool _bossArea;
+        private static bool _bossLogged;
 
         private static readonly List<SplitScreenMath.Vec2> Positions = new List<SplitScreenMath.Vec2>(4);
         private static readonly List<int> PositionPlayers = new List<int>(4);
@@ -115,6 +120,25 @@ namespace RemotePlayEnhanced
                     _inConversationField = AccessTools.Field(cameraFollow, "IN_CONVERSATION");
                     _forceSnapTo = AccessTools.Method(cameraFollow, "ForceSnapTo");
                 }
+
+                Type bossHud = AccessTools.TypeByName("UIBossHUD");
+                if (bossHud != null)
+                    _bossHudInstance = AccessTools.Field(bossHud, "Instance");
+
+                string[] bossTypeNames =
+                {
+                    "MiniBossManager", "OtherMinibossManager", "BasicBossIntro",
+                    "FinalBossIntroManager", "BossIntro", "DeathCatRoomManager",
+                    "WolfBossPreRoomManager", "YngyaRoomManager"
+                };
+                var bossTypes = new System.Collections.Generic.List<Type>();
+                for (int i = 0; i < bossTypeNames.Length; i++)
+                {
+                    Type bossType = AccessTools.TypeByName(bossTypeNames[i]);
+                    if (bossType != null)
+                        bossTypes.Add(bossType);
+                }
+                _bossAreaTypes = bossTypes.ToArray();
 
                 Type gameManager = AccessTools.TypeByName("GameManager");
                 if (gameManager != null)
@@ -173,6 +197,18 @@ namespace RemotePlayEnhanced
             }
 
             ReadPositions(_playersField.GetValue(null) as IList);
+
+            if (IsBossArea())
+            {
+                _bossLogged = true;
+                Merge();
+                return;
+            }
+            if (_bossLogged)
+            {
+                _bossLogged = false;
+                Plugin.Log.LogInfo("SplitScreen: left boss area; split enabled.");
+            }
 
             if (Positions.Count < 2)
             {
@@ -410,6 +446,50 @@ namespace RemotePlayEnhanced
                 ScreenAspect = Mathf.Max(0.1f, baseAspect),
                 DwellSeconds = Mathf.Max(0f, settings.CameraStateDwellMs.Value / 1000f)
             };
+        }
+
+        private static bool IsBossArea()
+        {
+            try
+            {
+                if (_bossHudInstance != null)
+                {
+                    object hud = _bossHudInstance.GetValue(null);
+                    if (hud is Component hudComponent
+                        && hudComponent != null
+                        && hudComponent.gameObject.activeInHierarchy)
+                        return true;
+                }
+
+                int now = Environment.TickCount;
+                int elapsed = unchecked(now - _lastBossCheck);
+                if (elapsed >= 0 && elapsed < 1000)
+                    return _bossArea;
+                _lastBossCheck = now;
+
+                if (_bossAreaTypes != null)
+                {
+                    for (int i = 0; i < _bossAreaTypes.Length; i++)
+                    {
+                        Type type = _bossAreaTypes[i];
+                        if (type == null)
+                            continue;
+                        if (UnityEngine.Object.FindObjectOfType(type) != null)
+                        {
+                            _bossArea = true;
+                            return true;
+                        }
+                    }
+                }
+
+                _bossArea = false;
+            }
+            catch (Exception)
+            {
+                // If detection fails, keep normal split behavior.
+            }
+
+            return _bossArea;
         }
 
         private static bool AllPlayersVisible(Camera camera, float margin)

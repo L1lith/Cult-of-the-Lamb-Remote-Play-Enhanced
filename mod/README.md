@@ -270,3 +270,9 @@ director. `BaseBiomeAreaCulling` only tracks `Camera.main`; in split screen the
 mod stops it from deactivating areas and forces the room's cullable areas
 active, so the second player can see and interact with objects outside the
 first player's view.
+
+### Boss areas
+
+Boss rooms and boss encounters stay on one merged camera. The split director
+detects `UIBossHUD`, miniboss managers and boss-intro managers, merges while
+one is active, and resumes ordinary split behavior when the boss area ends.
