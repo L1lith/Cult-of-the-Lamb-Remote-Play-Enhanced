@@ -69,7 +69,7 @@ namespace RemotePlayEnhanced
                     + KnownUnityVersion + "); trying every target best-effort.");
             }
 
-            FourPlayerFeature.Install(Settings.PlayerCount.Value, CotlmpPresent);
+            FourPlayerFeature.Install(CotlmpPresent);
             SplitScreenFeature.Install(CotlmpPresent);
             DialogueNoFreezeFeature.Install(CotlmpPresent);
             BulkTitheFeature.Install(CotlmpPresent);
@@ -152,7 +152,7 @@ namespace RemotePlayEnhanced
                 Directory.CreateDirectory(ModDirectory);
                 string path = Path.Combine(ModDirectory, "capabilities.json");
                 string report = CapabilityReport.Build(
-                    Settings.PlayerCount.Value,
+                    FourPlayerFeature.MaxPlayers,
                     CotlmpPresent,
                     BuildFeatureStatuses(),
                     UnityVersion,
@@ -201,8 +201,6 @@ namespace RemotePlayEnhanced
             else
                 fourPlayerState = FeatureStatus.Unavailable;
 
-            bool twoPlayerHudIsEnough = Settings.PlayerCount.Value <= 2;
-
             string splitState;
             string splitReason;
             if (!Settings.EnableSplitScreen.Value)
@@ -244,10 +242,8 @@ namespace RemotePlayEnhanced
                 new FeatureStatus(FourPlayerFeature.Id, fourPlayerState, FourPlayerFeature.Reason),
                 new FeatureStatus(
                     "per-player-hud",
-                    twoPlayerHudIsEnough ? FeatureStatus.Active : FeatureStatus.Unavailable,
-                    twoPlayerHudIsEnough
-                        ? "vanilla two-player HUD is sufficient"
-                        : "vanilla HUD has two heart groups; guests 3-4 share the second"),
+                    FeatureStatus.Degraded,
+                    "vanilla HUD has two heart groups; guests 3-4 share the second"),
                 new FeatureStatus(SplitScreenFeature.Id, splitState, splitReason),
                 new FeatureStatus(DialogueNoFreezeFeature.Id, dialogueState, dialogueReason),
                 new FeatureStatus(

@@ -43,16 +43,20 @@ AllPlayerGameObjects = new GameObject[2];
 ```
 
 Everything downstream indexes that array, so at startup the mod replaces it
-with one sized from `PlayerCount`. Once vanilla co-op is active, the mod calls
+with one sized for four slots. Once vanilla co-op is active, the mod calls
 the game's own `HandleCoopCreation` routine once a second; that routine walks
 the unclaimed slots, checks the matching Rewired player for joysticks and
 spawns a guest per controller. It exists in the shipped assembly but has no
 callers, so the pause-menu flow cannot reach it on its own.
 
 The first guest is still added through the pause menu (the vanilla assign-input
-flow). Guests 3 and 4 hot-join. All art and animation come from the existing
-player prefab; the game assigns the Goat skin to every guest because
-`PlayerFarming.isLamb` is false.
+flow); guests 3 and 4 hot-join automatically. The active count is therefore
+whatever controllers are connected: `HandleCoopCreation` only fills a slot whose
+Rewired player has a joystick, and vanilla `PlayerFarming.Update` removes a guest
+when its controller disconnects. There is no player-count setting.
+
+All art and animation come from the existing player prefab; the game assigns
+the Goat skin to every guest because `PlayerFarming.isLamb` is false.
 
 ### Dynamic split screen
 
@@ -165,7 +169,6 @@ Written to `RemotePlayEnhanced/config.cfg`, and settable by the Tauri app:
 
 | Section | Key | Meaning |
 |---|---|---|
-| General | `PlayerCount` | 2–4 local players |
 | Features | `AutoHotJoin` | fill free slots when extra gamepads connect |
 | Features | `DynamicSplitScreen` | split/merge by player spread |
 | Features | `DialogueNoFreeze` | movement during conversations |

@@ -110,7 +110,6 @@ namespace RemotePlayEnhanced
     /// </summary>
     internal sealed class ModConfig
     {
-        internal Setting<int> PlayerCount;
         internal Setting<bool> EnableAutoHotJoin;
         internal Setting<bool> EnableSplitScreen;
         internal Setting<bool> EnableDialogueFree;
@@ -157,8 +156,6 @@ namespace RemotePlayEnhanced
         {
             var config = new ModConfig();
 
-            config.PlayerCount = new Setting<int>(
-                ini.GetInt("General", "PlayerCount", 4, 2, 4));
             config.EnableAutoHotJoin = new Setting<bool>(
                 ini.GetBool("Features", "AutoHotJoin", true));
             config.EnableSplitScreen = new Setting<bool>(
@@ -204,7 +201,6 @@ namespace RemotePlayEnhanced
         internal void Save(string path)
         {
             var ini = new IniConfig();
-            ini.Set("General", "PlayerCount", PlayerCount.Value.ToString(CultureInfo.InvariantCulture));
             ini.Set("Features", "AutoHotJoin", Bool(EnableAutoHotJoin.Value));
             ini.Set("Features", "DynamicSplitScreen", Bool(EnableSplitScreen.Value));
             ini.Set("Features", "DialogueNoFreeze", Bool(EnableDialogueFree.Value));
@@ -241,7 +237,7 @@ namespace RemotePlayEnhanced
     {
         private static readonly string[] SectionOrder =
         {
-            "General", "Features", "Camera", "Dialogue", "Tithes",
+            "Features", "Camera", "Dialogue", "Tithes",
         };
 
         private readonly Dictionary<string, string> _values =
@@ -383,8 +379,6 @@ namespace RemotePlayEnhanced
         {
             switch (section)
             {
-                case "General":
-                    return new[] { "PlayerCount" };
                 case "Features":
                     return new[]
                     {

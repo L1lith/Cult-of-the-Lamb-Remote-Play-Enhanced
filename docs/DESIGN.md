@@ -22,7 +22,7 @@ Steam caps Remote Play Together at 4 players. That is our limit.
 |---|---|---|
 | 1 | Multiplayer source | Fusion of built-in co-op and COTLMP behaviour, **local only** |
 | 2 | COTLMP | Behavioural reference only. **Never loaded alongside this mod** |
-| 3 | Player count | 4 |
+| 3 | Player count | Up to 4, filled dynamically from connected controllers |
 | 4 | Extra players | Guests — share the host's cult, no own followers, not persisted separately |
 | 5 | Camera | **True dynamic split screen** (not zoom-to-fit) |
 | 6 | Dialogue | **No movement freeze at all**; auto-exit if the talking player walks away |
@@ -374,7 +374,7 @@ re-derive it.
 |---|---|
 | The game executable carries **no SteamStub**; the shipped `steam_api64.dll` is the genuine Valve binary | No unpacking step exists; DRM work is out of scope |
 | COTLMP is compiled-only, with its own TCP/UDP stack and server browser | Confirms "fusion" must be a reimplementation, not a link |
-| `AllPlayers` helpers exist in `Assembly-CSharp` | Player count is not hardcoded to 2 in the core |
+| `AllPlayers` helpers exist in `Assembly-CSharp` | Player count is not hardcoded to 2 in the core; slots fill and empty dynamically |
 | `CoopManager..cctor` allocates `AllPlayerGameObjects` with length 2 | The 2-player cap is one array allocation; milestone 3 replaces it |
 | `HandleCoopCreation` has no callers in this build | Hot-join is menu-driven for player 2 only; the mod calls the routine itself |
 | `ConfirmSpawnButtonPress` hardcodes slot 1 and Rewired players 0/1 | The vanilla menu cannot add a third or fourth guest |

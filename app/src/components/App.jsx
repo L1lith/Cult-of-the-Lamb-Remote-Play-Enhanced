@@ -338,23 +338,10 @@ export default function App() {
           <div class="card-head">
             <h2>Players</h2>
           </div>
-          <div class="player-choices">
-            <For each={[2, 3, 4]}>
-              {(count) => (
-                <button
-                  type="button"
-                  class={`player-choice ${config().general.playerCount === count ? 'selected' : ''}`}
-                  onClick={() => setField(['general', 'playerCount'], count)}
-                >
-                  <strong>{count}</strong>
-                  <span>players</span>
-                </button>
-              )}
-            </For>
-          </div>
           <p class="field-help">
-            Four-player co-op is the core of the mod. Steam Remote Play Together only
-            supports four controllers.
+            Up to four players, detected dynamically. Once co-op is active, extra
+            controllers join automatically and disconnected guests leave. Split
+            screen follows the active group, so there is no player count to choose.
           </p>
         </section>
 

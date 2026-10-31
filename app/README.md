@@ -86,7 +86,6 @@ The app and the mod share one INI file:
 
 | Section | Keys |
 |---|---|
-| General | `PlayerCount` |
 | Features | `AutoHotJoin`, `DynamicSplitScreen`, `DialogueNoFreeze`, `BulkTithes` |
 | Camera | `MergeDistance`, `SplitDistance`, `TransitionMs`, `StateDwellMs`, `Padding`, `MaxSplitSize` |
 | Dialogue | `ExitRadius` |

@@ -13,17 +13,6 @@ export const CONFIG_FILE = 'config.cfg';
 
 export const SCHEMA = [
   {
-    section: 'General',
-    key: 'PlayerCount',
-    path: ['general', 'playerCount'],
-    type: 'int',
-    default: 4,
-    min: 2,
-    max: 4,
-    label: 'Players',
-    help: 'Maximum local players. Steam Remote Play Together supports four.',
-  },
-  {
     section: 'Features',
     key: 'AutoHotJoin',
     path: ['features', 'autoHotJoin'],
@@ -188,6 +177,11 @@ export const FEATURE_LABELS = {
 
 export const VALID_STATES = ['active', 'degraded', 'unavailable'];
 
+// Removed settings that older config files may still contain. They are
+// ignored rather than reported as unknown, so upgrading does not produce a
+// spurious warning; the next save rewrites the file without them.
+const DEPRECATED_KEYS = new Set(['General.PlayerCount']);
+
 function deepFreeze(value) {
   if (value && typeof value === 'object') {
     for (const child of Object.values(value)) deepFreeze(child);
@@ -285,6 +279,8 @@ export function parseModConfig(text) {
       unknown.push(key);
       continue;
     }
+
+    if (DEPRECATED_KEYS.has(`${section}.${key}`)) continue;
 
     const field = schemaField(section, key);
     if (!field) {
@@ -447,7 +443,9 @@ export function parseCapabilities(text) {
   return {
     ok: true,
     modVersion: typeof data.modVersion === 'string' ? data.modVersion : 'unknown',
-    playerCount: Number.isInteger(data.playerCount) ? data.playerCount : null,
+    maxPlayers: Number.isInteger(data.maxPlayers)
+      ? data.maxPlayers
+      : (Number.isInteger(data.playerCount) ? data.playerCount : null),
     cotlmpPresent: data.cotlmpPresent === true,
     unityVersion: typeof data.unityVersion === 'string' ? data.unityVersion : null,
     assemblyVersion: typeof data.assemblyVersion === 'string' ? data.assemblyVersion : null,

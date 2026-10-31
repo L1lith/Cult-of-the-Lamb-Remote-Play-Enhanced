@@ -77,7 +77,7 @@ Cult of the Lamb/
 
 | Feature | Behaviour |
 |---|---|
-| 4 local players | Guests sharing the host's cult; no separate saves |
+| Up to 4 local players | Guests share the host's cult; slots fill as controllers connect |
 | Dynamic split screen | 1 → 2 → 4 viewports by player spread, with hysteresis |
 | No dialogue freeze | Free movement during conversations; auto-exit when you walk away |
 | Bulk tithes | Collect every follower in radius at once; no doctrine requirement |

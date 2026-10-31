@@ -26,6 +26,7 @@ namespace RemotePlayEnhanced
     internal static class FourPlayerFeature
     {
         internal const string Id = "four-players";
+        internal const int MaxPlayers = 4;
 
         internal static bool Resized { get; private set; }
         internal static bool HotJoinAvailable { get; private set; }
@@ -42,7 +43,7 @@ namespace RemotePlayEnhanced
         private static int _lastTick;
         private static bool _loggedFailure;
 
-        internal static void Install(int playerCount, bool cotlmpPresent)
+        internal static void Install(bool cotlmpPresent)
         {
             Resized = false;
             HotJoinAvailable = false;
@@ -51,7 +52,7 @@ namespace RemotePlayEnhanced
 
             try
             {
-                InstallUnsafe(playerCount, cotlmpPresent);
+                InstallUnsafe(cotlmpPresent);
             }
             catch (Exception e)
             {
@@ -62,7 +63,7 @@ namespace RemotePlayEnhanced
             }
         }
 
-        private static void InstallUnsafe(int playerCount, bool cotlmpPresent)
+        private static void InstallUnsafe(bool cotlmpPresent)
         {
             if (cotlmpPresent)
             {
@@ -70,13 +71,11 @@ namespace RemotePlayEnhanced
                 return;
             }
 
-            if (playerCount < 2 || playerCount > 4)
-            {
-                Reason = "player count out of range: " + playerCount;
-                return;
-            }
-
-            _target = playerCount;
+            // Always provision the Steam Remote Play Together maximum. The
+            // game's own co-op routine fills only slots with a connected
+            // controller, and PlayerFarming.Update removes a guest when its
+            // controller disconnects, so the active count is dynamic.
+            _target = MaxPlayers;
             _coopManager = AccessTools.TypeByName("CoopManager");
             if (_coopManager == null)
             {
@@ -110,8 +109,8 @@ namespace RemotePlayEnhanced
             HotJoinAvailable = _handleCreation != null;
 
             Reason = HotJoinAvailable
-                ? "raised player slots to " + playerCount + "; hot-join enabled"
-                : "raised player slots to " + playerCount + "; hot-join routine missing";
+                ? "raised player slots to " + MaxPlayers + "; hot-join enabled"
+                : "raised player slots to " + MaxPlayers + "; hot-join routine missing";
 
             Plugin.Log.LogInfo("FourPlayer: " + Reason);
         }

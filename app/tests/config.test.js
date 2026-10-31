@@ -59,7 +59,7 @@ test('schema paths are unique and defaults populate every path', () => {
 test('parses a mod config with comments and unknown keys', () => {
   const parsed = parseModConfig(SAMPLE);
 
-  assert.equal(parsed.values['General.PlayerCount'], 3);
+  assert.equal(parsed.values['General.PlayerCount'], undefined);
   assert.equal(parsed.values['Features.AutoHotJoin'], false);
   assert.equal(parsed.values['Camera.MergeDistance'], 10.5);
   assert.equal(parsed.values['Camera.TransitionMs'], 400);
@@ -73,7 +73,6 @@ test('configFromText merges parsed values over defaults', () => {
   const { config, found } = configFromText(SAMPLE);
 
   assert.equal(found, SCHEMA.length);
-  assert.equal(config.general.playerCount, 3);
   assert.equal(config.camera.splitDistance, 20);
   assert.equal(config.camera.padding, 2);
   assert.equal(config.tithes.key, 'LeftControl + T');
@@ -82,18 +81,16 @@ test('configFromText merges parsed values over defaults', () => {
 test('formatting and parsing round-trips the whole model', () => {
   const text = formatModConfig({
     ...DEFAULT_CONFIG,
-    general: { playerCount: 2 },
     camera: { ...DEFAULT_CONFIG.camera, splitDistance: 25 },
     tithes: { ...DEFAULT_CONFIG.tithes, key: 'F2' },
   });
 
   assert.match(text, /^## Remote Play Enhanced/m);
-  assert.match(text, /\[General\]\nPlayerCount = 2/);
+  assert.doesNotMatch(text, /\[General\]/);
   assert.match(text, /SplitDistance = 25/);
   assert.match(text, /Key = F2/);
 
   const { config } = configFromText(text);
-  assert.equal(config.general.playerCount, 2);
   assert.equal(config.camera.splitDistance, 25);
   assert.equal(config.tithes.key, 'F2');
 });
@@ -124,14 +121,12 @@ test('booleans use the expected lowercase form', () => {
 test('validation catches range, cross-field and shortcut errors', () => {
   const bad = {
     ...DEFAULT_CONFIG,
-    general: { playerCount: 5 },
     camera: { ...DEFAULT_CONFIG.camera, mergeDistance: 20, splitDistance: 10 },
     tithes: { ...DEFAULT_CONFIG.tithes, key: 'not a key!' },
   };
 
   const result = validateConfig(bad);
   assert.equal(result.ok, false);
-  assert.ok(result.errors.some((error) => error.path === 'general.playerCount'));
   assert.ok(result.errors.some((error) => error.path === 'camera.splitDistance'));
   assert.ok(result.errors.some((error) => error.path === 'tithes.key'));
 
@@ -163,7 +158,7 @@ test('setPath is immutable', () => {
 test('capability reports are validated and normalized', () => {
   const report = parseCapabilities(JSON.stringify({
     modVersion: '0.4.0',
-    playerCount: 4,
+    maxPlayers: 4,
     cotlmpPresent: false,
     unityVersion: '2022.3.62f2',
     assemblyVersion: '0.0.0.0',
@@ -177,6 +172,7 @@ test('capability reports are validated and normalized', () => {
 
   assert.equal(report.ok, true);
   assert.equal(report.modVersion, '0.4.0');
+  assert.equal(report.maxPlayers, 4);
   assert.equal(report.cotlmpPresent, false);
   assert.equal(report.unityVersion, '2022.3.62f2');
   assert.equal(report.knownBuild, false);
