@@ -35,6 +35,7 @@ namespace RemotePlayEnhanced
         private static MethodInfo _resourceCreate;
         private static Type _itemType;
         private static FieldInfo _playerInstance;
+        private static FieldInfo _playersField;
         private static FieldInfo _interactionFollowerField;
         private static MethodInfo _interactionPlayerGetter;
         private static Harmony _harmony;
@@ -135,7 +136,10 @@ namespace RemotePlayEnhanced
 
                 Type playerFarming = AccessTools.TypeByName("PlayerFarming");
                 if (playerFarming != null)
+                {
                     _playerInstance = AccessTools.Field(playerFarming, "Instance");
+                    _playersField = AccessTools.Field(playerFarming, "players");
+                }
 
                 Type followerInteraction = AccessTools.TypeByName(
                     "interaction_FollowerInteraction");
@@ -200,8 +204,11 @@ namespace RemotePlayEnhanced
             if (IsTrue(_inMenuField) || IsTrue(_conversationPlayingField) || IsTrue(_letterBoxPlayingField))
                 return;
 
-            Component player = Player();
-            if (player == null)
+            Component mainPlayer = Player();
+            IList players = _playersField == null
+                ? null
+                : _playersField.GetValue(null) as IList;
+            if (mainPlayer == null && (players == null || players.Count == 0))
                 return;
 
             int cooldownMs = Mathf.RoundToInt(
@@ -211,8 +218,31 @@ namespace RemotePlayEnhanced
                 return;
             _lastActivationTick = now;
 
-            int collected = CollectAround(
-                player, player.transform.position, settings.TitheRadius.Value, null);
+            int collected = 0;
+            bool collectedAroundAnyone = false;
+            if (players != null)
+            {
+                for (int i = 0; i < players.Count; i++)
+                {
+                    Component player = players[i] as Component;
+                    if (player == null || !player.gameObject.activeInHierarchy)
+                        continue;
+
+                    collectedAroundAnyone = true;
+                    collected += CollectAround(
+                        player, player.transform.position, settings.TitheRadius.Value, null);
+                }
+            }
+
+            if (!collectedAroundAnyone && mainPlayer != null)
+            {
+                collected = CollectAround(
+                    mainPlayer,
+                    mainPlayer.transform.position,
+                    settings.TitheRadius.Value,
+                    null);
+            }
+
             if (collected > 0)
                 Plugin.Log.LogInfo("Tithes: collected from " + collected + " followers.");
         }
