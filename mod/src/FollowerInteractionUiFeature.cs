@@ -527,42 +527,36 @@ namespace RemotePlayEnhanced
         private static void DisableDepthOfField()
         {
             if (_biomeDepthField == null
-                || (_effectEnabledField == null && _effectEnabledProperty == null)
-                || _depthSaved)
+                || (_effectEnabledField == null && _effectEnabledProperty == null))
                 return;
 
             try
             {
-                Type biome = AccessTools.TypeByName("BiomeConstants");
-                UnityEngine.Object instance = biome == null
-                    ? null
-                    : UnityEngine.Object.FindObjectOfType(biome);
-                if (instance == null)
-                    return;
-
-                object settings = _biomeDepthField.GetValue(instance);
+                object settings = _depthSettings;
                 if (settings == null)
-                    return;
+                {
+                    Type biome = AccessTools.TypeByName("BiomeConstants");
+                    UnityEngine.Object instance = biome == null
+                        ? null
+                        : UnityEngine.Object.FindObjectOfType(biome);
+                    if (instance == null)
+                        return;
 
-                bool enabled;
+                    settings = _biomeDepthField.GetValue(instance);
+                    if (settings == null)
+                        return;
+
+                    _depthSettings = settings;
+                    _depthOriginalEnabled = _effectEnabledField != null
+                        ? (bool)_effectEnabledField.GetValue(settings)
+                        : (bool)_effectEnabledProperty.GetValue(settings, null);
+                    _depthSaved = true;
+                }
+
                 if (_effectEnabledField != null)
-                {
-                    enabled = (bool)_effectEnabledField.GetValue(settings);
                     _effectEnabledField.SetValue(settings, false);
-                }
-                else if (_effectEnabledProperty != null)
-                {
-                    enabled = (bool)_effectEnabledProperty.GetValue(settings, null);
-                    _effectEnabledProperty.SetValue(settings, false, null);
-                }
                 else
-                {
-                    return;
-                }
-
-                _depthSettings = settings;
-                _depthOriginalEnabled = enabled;
-                _depthSaved = true;
+                    _effectEnabledProperty.SetValue(settings, false, null);
             }
             catch (Exception)
             {
@@ -833,10 +827,14 @@ namespace RemotePlayEnhanced
             if (!Active)
                 return;
 
-            if (_dialogueOpen && _dialogueRoot != null)
+            if (_dialogueOpen)
             {
-                Place(_dialogueRoot, _dialogueOriginalScale, _dialogueCanvas);
-                return;
+                DisableDepthOfField();
+                if (_dialogueRoot != null)
+                {
+                    Place(_dialogueRoot, _dialogueOriginalScale, _dialogueCanvas);
+                    return;
+                }
             }
 
             if (_conversationOpen && _conversationWheel != null)
