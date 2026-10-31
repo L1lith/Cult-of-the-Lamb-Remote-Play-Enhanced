@@ -6,15 +6,16 @@ Status: **agreed; game internals verified against the installed build; milestone
 ## 1. What this is
 
 A standalone mod for *Cult of the Lamb* that turns the game's local co-op into a
-4-player, single-screen experience for **Steam Remote Play Together**, plus a
-Tauri desktop app that installs, configures and updates it.
+4-player, dynamic split-screen experience. It supports ordinary couch co-op and
+**Steam Remote Play Together** identically, plus a Tauri desktop app that
+installs, configures and updates it.
 
-Remote Play Together streams the host's screen and delivers each remote player's
-input to the host as a virtual gamepad. **There is no network layer and no
-server.** Every player is local from the game's point of view, so the entire mod
-runs inside the host process.
+Remote Play Together is only a streaming layer: it delivers each remote player's
+input as a virtual gamepad. **There is no network layer and no server in the
+mod.** Every player is local from the game's point of view, so couch co-op and
+Remote Play Together take the exact same code path.
 
-Steam caps Remote Play Together at 4 players. That is our limit.
+Both local co-op and Remote Play Together use four players as the supported limit.
 
 ## 2. Decisions
 

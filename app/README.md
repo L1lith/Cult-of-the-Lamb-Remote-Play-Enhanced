@@ -14,7 +14,8 @@ keeping the loader installed.
 - Writes `RemotePlayEnhanced/config.cfg`.
 - Reads `RemotePlayEnhanced/capabilities.json` and shows each feature as
   active, degraded or unavailable, with the reason the mod reported.
-- Launches the game through `steam://rungameid/1313140`.
+- Launches the game through `steam://rungameid/1313140` (optional; local co-op
+  works when the game is started normally too).
 - Checks GitHub Releases for app updates with the Tauri updater.
 
 It deliberately does **not** install Thunderstore mods: those are BepInEx

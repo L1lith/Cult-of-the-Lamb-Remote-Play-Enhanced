@@ -74,10 +74,12 @@ namespace RemotePlayEnhanced
                 return;
             }
 
-            // Always provision the Steam Remote Play Together maximum. The
-            // game's own co-op routine fills only slots with a connected
-            // controller, and PlayerFarming.Update removes a guest when its
-            // controller disconnects, so the active count is dynamic.
+            // Always provision the four-player local co-op maximum. Steam
+            // Remote Play Together also caps at four, so this covers both
+            // couch co-op and streamed sessions. The game's own co-op routine
+            // fills only slots with a connected controller, and
+            // PlayerFarming.Update removes a guest when its controller
+            // disconnects, so the active count is dynamic.
             _target = MaxPlayers;
             _coopManager = AccessTools.TypeByName("CoopManager");
             if (_coopManager == null)

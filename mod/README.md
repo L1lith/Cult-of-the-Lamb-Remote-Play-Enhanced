@@ -1,6 +1,7 @@
 # mod
 
-Standalone *Cult of the Lamb* mod. No BepInEx is used: Doorstop loads
+Standalone *Cult of the Lamb* local co-op mod for up to four players, with or
+without Steam Remote Play Together. No BepInEx is used: Doorstop loads
 `RemotePlayEnhanced/Bootstrap.dll`, which creates the mod component after the
 first scene loads.
 

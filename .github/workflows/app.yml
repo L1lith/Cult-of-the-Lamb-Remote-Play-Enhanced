@@ -60,6 +60,7 @@ jobs:
           name: RemotePlayEnhanced-bundle
           path: dist/bundle
           if-no-files-found: error
+          include-hidden-files: true
 
   app:
     needs: mod

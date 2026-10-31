@@ -1,8 +1,9 @@
 # Cult of the Lamb — Remote Play Enhanced
 
-A standalone *Cult of the Lamb* mod that turns local co-op into a
-**4-player, dynamic split-screen** experience for **Steam Remote Play Together**,
-with a Tauri desktop app for installing, configuring and updating it.
+A standalone *Cult of the Lamb* mod that turns the game's two-player local co-op
+into a **4-player, dynamic split-screen** experience, for ordinary couch co-op
+and **Steam Remote Play Together** alike, with a Tauri desktop app for
+installing, configuring and updating it.
 
 No BepInEx is used. The mod brings its own Doorstop 4.5 proxy,
 bootstrap and Harmony runtime. That also means it does **not** load BepInEx
@@ -20,9 +21,10 @@ Windows x64; Linux and macOS would need their own proxy and launcher.
 
 ## How it works, in one paragraph
 
-Steam Remote Play Together streams the host's screen and sends each remote
-player's input back as a virtual gamepad. There is no network layer and no
-server; every player is local to the host process. The mod therefore only has to
+The mod works identically for ordinary couch co-op and for Steam Remote Play
+Together. Remote Play Together streams the host's screen and sends each remote
+player's input back as a virtual gamepad, so every player is local to the host
+process. There is no network layer and no server. The mod therefore only has to
 do three things: let the game accept more than two local players, split the view
 when they spread out and merge it when they regroup, and stop dialogues from
 freezing everyone else.

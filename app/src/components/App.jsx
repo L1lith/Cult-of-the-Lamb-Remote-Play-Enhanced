@@ -257,7 +257,7 @@ export default function App() {
     <div class="app-shell">
       <header class="app-header">
         <div>
-          <p class="eyebrow">Cult of the Lamb · Steam Remote Play Together</p>
+          <p class="eyebrow">Cult of the Lamb · Local co-op up to 4</p>
           <h1>Remote Play Enhanced</h1>
           <p class="subtitle">
             Four-player co-op, dynamic split screen, free-moving dialogue and bulk tithes.
