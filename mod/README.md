@@ -124,9 +124,10 @@ Vanilla freezes every player through two paths, both taking a
 - `GameManager.OnConversationNew` → `PlayerFarming.SetInactive` on every player
 - `CoopManager.OnConversationNew` → `SetStateForAllPlayers(Inactive, ...)`
 
-Harmony prefixes clear that flag for ordinary conversations. The matching
-`OnConversationEnd` handlers get the same treatment, so closing a conversation
-does not reset a player who is still walking.
+Harmony prefixes clear that flag for ordinary conversations **only while
+co-op is active**. Solo play keeps the vanilla conversation lock. The
+`OnConversationEnd` handlers are deliberately not patched: their flag is what
+calls `SetStateForAllPlayers(0, 0, null)` to release the interaction state.
 
 Scripted conversations keep their original lock. They are recognised from the
 conversation itself: a letterbox already on screen, or any line whose

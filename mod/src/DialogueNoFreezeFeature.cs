@@ -34,6 +34,7 @@ namespace RemotePlayEnhanced
 
         private static Type _playerFarmingType;
         private static FieldInfo _playerInstance;
+        private static FieldInfo _coopActive;
 
         private static Type _conversationType;
         private static FieldInfo _conversationIsPlaying;
@@ -84,6 +85,10 @@ namespace RemotePlayEnhanced
                 }
                 _playerInstance = AccessTools.Field(_playerFarmingType, "Instance");
 
+                Type coopManager = AccessTools.TypeByName("CoopManager");
+                if (coopManager != null)
+                    _coopActive = AccessTools.Field(coopManager, "CoopActive");
+
                 _conversationType = FindType("MMTools.MMConversation", "MMConversation");
                 if (_conversationType == null)
                 {
@@ -118,9 +123,9 @@ namespace RemotePlayEnhanced
                 newPatches += PatchConversationNew("GameManager");
                 newPatches += PatchConversationNew("CoopManager");
 
-                int endPatches = 0;
-                endPatches += PatchConversationEnd("GameManager", "OnConversationEnd");
-                endPatches += PatchConversationEnd("CoopManager", "ResetMainPlayerOnConversationEnd");
+                // Do not patch the end methods. Their bool argument is what
+                // restores every player with SetStateForAllPlayers(0, 0, null);
+                // clearing it leaves the player stuck in the interaction state.
 
                 if (newPatches == 0)
                 {
@@ -141,9 +146,8 @@ namespace RemotePlayEnhanced
                 }
 
                 Active = true;
-                Reason = "movement unlocked; auto-exit "
-                         + (autoExit ? "enabled" : "unavailable")
-                         + " (" + endPatches + "/2 end patches)";
+                Reason = "co-op movement unlocked; auto-exit "
+                         + (autoExit ? "enabled" : "unavailable");
                 Plugin.Log.LogInfo("Dialogue: " + Reason);
             }
             catch (Exception e)
@@ -169,17 +173,6 @@ namespace RemotePlayEnhanced
                 type, "OnConversationNew",
                 new[] { typeof(bool), typeof(bool), typeof(bool), _playerFarmingType });
             return Patch(target, "ConversationNewPrefix");
-        }
-
-        private static int PatchConversationEnd(string typeName, string methodName)
-        {
-            Type type = AccessTools.TypeByName(typeName);
-            if (type == null)
-                return 0;
-
-            MethodInfo target = AccessTools.Method(
-                type, methodName, new[] { typeof(bool), typeof(bool) });
-            return Patch(target, "ConversationEndPrefix");
         }
 
         private static int Patch(MethodInfo target, string prefixName)
@@ -212,7 +205,7 @@ namespace RemotePlayEnhanced
         /// </summary>
         private static void ConversationNewPrefix(ref bool __0)
         {
-            if (!Active || !Enabled())
+            if (!Active || !Enabled() || !CoopActive())
                 return;
 
             if (IsBark())
@@ -225,19 +218,17 @@ namespace RemotePlayEnhanced
                 __0 = false;
         }
 
-        private static void ConversationEndPrefix(ref bool __0)
-        {
-            if (!Active || !Enabled())
-                return;
-
-            if (!_scripted)
-                __0 = false;
-        }
-
         internal static void Tick(ModConfig settings)
         {
             if (!Active || settings == null || !settings.EnableDialogueFree.Value)
                 return;
+
+            if (!CoopActive())
+            {
+                _wasPlaying = false;
+                _exitRequested = false;
+                return;
+            }
 
             if (_conversationIsPlaying == null)
                 return;
@@ -339,6 +330,12 @@ namespace RemotePlayEnhanced
         private static bool Enabled()
         {
             return Plugin.Settings != null && Plugin.Settings.EnableDialogueFree.Value;
+        }
+
+        private static bool CoopActive()
+        {
+            return _coopActive != null
+                   && IsTrue(_coopActive.GetValue(null));
         }
 
         private static bool IsBark()

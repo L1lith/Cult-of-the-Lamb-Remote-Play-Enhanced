@@ -246,11 +246,13 @@ matching `OnConversationEnd` / `ResetMainPlayerOnConversationEnd` handlers get
 the same prefix so ending a conversation does not reset a player who is still
 walking.
 
-- **No movement freeze** for ordinary conversations.
+- **No movement freeze** for ordinary conversations during active co-op.
 - **Auto-exit:** the director latches onto the first non-player speaker's
   position (falling back to the player's position when the conversation began)
   and calls `MMConversation.Close(false, null, false)` once the player moves
   beyond `ExitRadius`.
+- **Solo play keeps the vanilla conversation lock**, so the first interaction
+  after loading a save cannot strand the player in an interaction state.
 - **Scripted conversations keep the vanilla lock.** They are detected from the
   conversation data: `LetterBox.IsPlaying`, or any `ConversationEntry` with
   `SetZoom`. Barks are skipped.
