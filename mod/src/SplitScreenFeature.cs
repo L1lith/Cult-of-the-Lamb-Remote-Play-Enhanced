@@ -52,7 +52,10 @@ namespace RemotePlayEnhanced
         private static float _lastSpreadLog;
 
         private static readonly List<SplitScreenMath.Vec2> Positions = new List<SplitScreenMath.Vec2>(4);
+        private static readonly List<int> PositionPlayers = new List<int>(4);
         private static SplitScreenMath.Vec2[] _positionsArray = new SplitScreenMath.Vec2[0];
+        private static SplitScreenMath.Plan _lastPlan;
+        private static bool _hasPlan;
 
         internal static void Install(bool cotlmpPresent)
         {
@@ -202,6 +205,8 @@ namespace RemotePlayEnhanced
             SplitScreenMath.Plan plan = SplitScreenMath.Solve(
                 _positionsArray, _mode, _timeInMode, config);
 
+            _lastPlan = plan;
+            _hasPlan = true;
             Apply(plan, main, deltaTime);
 
             if (plan.Mode == _mode)
@@ -226,6 +231,7 @@ namespace RemotePlayEnhanced
         private static void ReadPositions(IList players)
         {
             Positions.Clear();
+            PositionPlayers.Clear();
             if (players == null)
                 return;
 
@@ -239,7 +245,53 @@ namespace RemotePlayEnhanced
 
                 Vector3 position = player.transform.position;
                 Positions.Add(new SplitScreenMath.Vec2(position.x, position.y));
+                PositionPlayers.Add(i);
             }
+        }
+
+        /// <summary>
+        /// Camera whose viewport contains this player, or the main camera while
+        /// merged. Used to place per-player UI inside the right split pane.
+        /// </summary>
+        internal static Camera CameraForPlayer(Component player)
+        {
+            if (player == null || _main == null || !_splitActive || !_hasPlan)
+                return _main;
+
+            IList players = _playersField == null
+                ? null
+                : _playersField.GetValue(null) as IList;
+            if (players == null)
+                return _main;
+
+            int playerIndex = -1;
+            for (int i = 0; i < players.Count; i++)
+            {
+                if (ReferenceEquals(players[i], player))
+                {
+                    playerIndex = i;
+                    break;
+                }
+            }
+
+            if (playerIndex < 0)
+                return _main;
+
+            int positionIndex = PositionPlayers.IndexOf(playerIndex);
+            if (positionIndex < 0
+                || _lastPlan.PlayerViewport == null
+                || positionIndex >= _lastPlan.PlayerViewport.Length)
+                return _main;
+
+            int viewport = _lastPlan.PlayerViewport[positionIndex];
+            if (viewport <= 0)
+                return _main;
+
+            int cloneIndex = viewport - 1;
+            if (cloneIndex < Clones.Count && Clones[cloneIndex] != null)
+                return Clones[cloneIndex];
+
+            return _main;
         }
 
         private static void CopyPositions()

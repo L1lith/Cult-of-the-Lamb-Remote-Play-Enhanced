@@ -174,6 +174,7 @@ export const FEATURE_LABELS = {
   'dialogue-no-freeze': 'Dialogue no-freeze',
   'intro-skip': 'Intro skip',
   'telemetry-disabled': 'No crash/analytics upload',
+  'local-follower-interaction': 'Local follower interaction',
   'bulk-tithes': 'Bulk tithes',
 };
 

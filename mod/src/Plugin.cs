@@ -112,6 +112,7 @@ namespace RemotePlayEnhanced
             SplitScreenFeature.Install(CotlmpPresent);
             DialogueNoFreezeFeature.Install(CotlmpPresent);
             BulkTitheFeature.Install(CotlmpPresent);
+            FollowerInteractionUiFeature.Install();
             TelemetryFeature.InstallPatches();
 
             _featuresInstalled = true;
@@ -188,6 +189,7 @@ namespace RemotePlayEnhanced
             try
             {
                 SplitScreenFeature.Tick(Settings, Time.deltaTime);
+                FollowerInteractionUiFeature.Tick();
             }
             catch (Exception e)
             {
@@ -336,6 +338,13 @@ namespace RemotePlayEnhanced
                     TelemetryFeature.Id,
                     TelemetryFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable,
                     TelemetryFeature.Reason ?? "telemetry disable unavailable"),
+                new FeatureStatus(
+                    FollowerInteractionUiFeature.Id,
+                    FollowerInteractionUiFeature.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    FollowerInteractionUiFeature.Reason
+                        ?? "local follower UI unavailable"),
                 new FeatureStatus(
                     BulkTitheFeature.Id,
                     !Settings.EnableBulkTithes.Value

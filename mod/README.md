@@ -117,6 +117,15 @@ It deliberately leaves `MainMenuController` alone. That controller owns the
 normal "Press Any Button to Start" gate; stopping its coroutine left the menu
 visible but unable to advance.
 
+### Local follower interaction
+
+Vanilla `UIFollowerInteraction.Show` sets `Time.timeScale = 0`, moves the shared
+camera and covers the whole screen. In co-op the mod keeps time running and
+repositions the panel above the interacting player. The panel is clamped to
+that player's split-screen viewport when split screen is active. `Show` and
+`Close` are Harmony-patched; the original container position and scale are
+restored on close.
+
 ### Dialogue no-freeze
 
 Vanilla freezes every player through two paths, both taking a
