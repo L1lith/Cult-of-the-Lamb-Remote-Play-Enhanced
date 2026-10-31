@@ -612,6 +612,7 @@ namespace RemotePlayEnhanced
 
         private static void DialogueClosed()
         {
+            Plugin.Log.LogInfo("FollowerUI: dialogue closed.");
             EndLocalDialogue();
         }
 
@@ -1042,7 +1043,10 @@ namespace RemotePlayEnhanced
                     EnsureLocalDialogue();
                 }
                 else if (!playing && _dialogueOpen)
+                {
+                    Plugin.Log.LogInfo("FollowerUI: isPlaying ended dialogue.");
                     EndLocalDialogue();
+                }
             }
             catch (Exception)
             {
