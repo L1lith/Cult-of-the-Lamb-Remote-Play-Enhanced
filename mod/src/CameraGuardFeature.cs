@@ -37,7 +37,23 @@ namespace RemotePlayEnhanced
                     return;
                 }
 
-                _harmony = new Harmony(Plugin.Guid + ".camera-guard");
+                Type cameraFollow = AccessTools.TypeByName("CameraFollowTarget");
+                MethodInfo cameraLate = cameraFollow == null
+                    ? null
+                    : AccessTools.Method(cameraFollow, "LateUpdate");
+                if (cameraLate != null)
+                {
+                    MethodInfo cameraPrefix = typeof(CameraGuardFeature).GetMethod(
+                        "CameraFollowPrefix", BindingFlags.Static | BindingFlags.NonPublic);
+                    _harmony = new Harmony(Plugin.Guid + ".camera-guard");
+                    _harmony.Patch(cameraLate, prefix: new HarmonyMethod(cameraPrefix));
+                    _patched++;
+                }
+                else
+                {
+                    _harmony = new Harmony(Plugin.Guid + ".camera-guard");
+                }
+
                 foreach (MethodInfo method in gameManager.GetMethods(
                              BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
                 {
@@ -73,9 +89,19 @@ namespace RemotePlayEnhanced
 
         private static bool Prefix()
         {
-            return !(Active
-                     && (SplitScreenFeature.IsSplitActive
-                         || FollowerInteractionUiFeature.SummaryOpen));
+            return !Suppressed();
+        }
+
+        private static bool CameraFollowPrefix()
+        {
+            return !Suppressed();
+        }
+
+        private static bool Suppressed()
+        {
+            return Active
+                   && (SplitScreenFeature.IsSplitActive
+                       || FollowerInteractionUiFeature.SummaryOpen);
         }
     }
 

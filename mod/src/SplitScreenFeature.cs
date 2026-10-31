@@ -374,15 +374,17 @@ namespace RemotePlayEnhanced
 
         private static void EnsureCameraFollowDisabled()
         {
-            if (_cameraFollow != null || _cameraFollowInstance == null)
-                return;
+            if (_cameraFollow == null && _cameraFollowInstance != null)
+            {
+                _cameraFollow = _cameraFollowInstance.GetValue(null) as Behaviour;
+                if (_cameraFollow != null)
+                    _cameraFollowWasEnabled = _cameraFollow.enabled;
+            }
 
-            _cameraFollow = _cameraFollowInstance.GetValue(null) as Behaviour;
-            if (_cameraFollow == null)
-                return;
-
-            _cameraFollowWasEnabled = _cameraFollow.enabled;
-            _cameraFollow.enabled = false;
+            // The game can re-enable the follower. Keep it off for every split
+            // frame; otherwise it pans the shared camera between both players.
+            if (_cameraFollow != null && _cameraFollow.enabled)
+                _cameraFollow.enabled = false;
         }
 
         private static SplitScreenMath.Config BuildConfig(Camera main, ModConfig settings)
