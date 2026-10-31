@@ -257,6 +257,26 @@ namespace RemotePlayEnhanced
                 {
                     _letterBoxHide = AccessTools.Method(
                         _letterBoxType, "Hide", new[] { typeof(bool) });
+                    MethodInfo letterBoxShow = AccessTools.Method(
+                        _letterBoxType, "Show", new[] { typeof(bool) });
+                    if (letterBoxShow != null)
+                    {
+                        MethodInfo letterBoxPrefix = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "LetterBoxShowPrefix", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(letterBoxShow, prefix: new HarmonyMethod(letterBoxPrefix));
+                    }
+                }
+
+                if (_cameraConversationMode != null)
+                {
+                    MethodInfo conversationPrefix = typeof(FollowerInteractionUiFeature).GetMethod(
+                        "ConversationModePrefix", BindingFlags.Static | BindingFlags.NonPublic);
+                    if (conversationPrefix != null)
+                    {
+                        _harmony.Patch(
+                            _cameraConversationMode,
+                            prefix: new HarmonyMethod(conversationPrefix));
+                    }
                 }
 
                 _dialogueType = AccessTools.TypeByName("MMTools.MMConversation");
@@ -362,6 +382,18 @@ namespace RemotePlayEnhanced
             {
                 Plugin.Log.LogWarning("FollowerUI summary failed: " + e.Message);
             }
+        }
+
+        private static bool LetterBoxShowPrefix()
+        {
+            return !(Active && CoopActive() && (_dialogueOpen || _conversationOpen));
+        }
+
+        private static bool ConversationModePrefix(ref bool __0)
+        {
+            if (Active && CoopActive() && (_dialogueOpen || _conversationOpen))
+                __0 = false;
+            return true;
         }
 
         private static void DialoguePostfix()
