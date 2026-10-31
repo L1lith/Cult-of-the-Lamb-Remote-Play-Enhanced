@@ -175,6 +175,8 @@ export const FEATURE_LABELS = {
   'intro-skip': 'Intro skip',
   'telemetry-disabled': 'No crash/analytics upload',
   'local-follower-interaction': 'Local follower interaction',
+  'split-camera-guard': 'Split camera guard',
+  'split-area-culling': 'Load visible split areas',
   'bulk-tithes': 'Bulk tithes',
 };
 

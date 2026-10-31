@@ -41,6 +41,11 @@ namespace RemotePlayEnhanced
         private static FieldInfo _dialogueControlCameraField;
         private static FieldInfo _dialogueIsPlayingField;
         private static FieldInfo _dialogueSpeechField;
+        private static Type _speechBubbleType;
+        private static FieldInfo _speechBubbleRT;
+        private static FieldInfo _speechTarget;
+        private static FieldInfo _speechOffset;
+        private static FieldInfo _speechCanvas;
         private static MethodInfo _cameraConversationMode;
         private static MethodInfo _letterBoxHide;
         private static FieldInfo _letterBoxIsPlaying;
@@ -308,6 +313,25 @@ namespace RemotePlayEnhanced
                             _effectEnabledProperty = AccessTools.Property(
                                 settingsType, "enabled");
                         }
+                    }
+                }
+
+                _speechBubbleType = AccessTools.TypeByName("MMTools.SpeechBubble");
+                if (_speechBubbleType != null)
+                {
+                    _speechBubbleRT = AccessTools.Field(_speechBubbleType, "BubbleRT");
+                    _speechTarget = AccessTools.Field(_speechBubbleType, "_targetTransform");
+                    _speechOffset = AccessTools.Field(_speechBubbleType, "_offset");
+                    _speechCanvas = AccessTools.Field(_speechBubbleType, "canvas");
+
+                    MethodInfo bubbleLate = AccessTools.Method(_speechBubbleType, "LateUpdate");
+                    if (bubbleLate != null)
+                    {
+                        MethodInfo bubblePostfix = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "SpeechBubblePostfix", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(
+                            bubbleLate,
+                            postfix: new HarmonyMethod(bubblePostfix));
                     }
                 }
 
@@ -1212,6 +1236,83 @@ namespace RemotePlayEnhanced
             {
                 // Diagnostics only.
             }
+        }
+
+        private static void SpeechBubblePostfix(MonoBehaviour __instance)
+        {
+            if (!Active || !_dialogueOpen)
+                return;
+
+            try
+            {
+                RectTransform bubble = _speechBubbleRT == null
+                    ? null
+                    : _speechBubbleRT.GetValue(__instance) as RectTransform;
+                if (bubble == null)
+                    return;
+
+                Component player = Player();
+                if (player == null)
+                    return;
+
+                Camera camera = SplitScreenFeature.CameraForPlayer(player);
+                if (camera == null)
+                    camera = Camera.main;
+                if (camera == null)
+                    return;
+
+                Transform target = _speechTarget == null
+                    ? null
+                    : _speechTarget.GetValue(__instance) as Transform;
+                Vector3 world = target == null
+                    ? player.transform.position + Vector3.up * 2.2f
+                    : target.position;
+                if (_speechOffset != null
+                    && _speechOffset.GetValue(__instance) is Vector3 offset)
+                    world += offset;
+
+                Vector3 screen = ToScreenInViewport(camera, world);
+                Rect viewport = camera.pixelRect;
+                float margin = 48f + bubble.rect.width * 0.5f;
+                screen.x = Mathf.Clamp(screen.x, viewport.x + margin, viewport.xMax - margin);
+                screen.y = Mathf.Clamp(screen.y, viewport.y + margin, viewport.yMax - margin);
+
+                Canvas canvas = _speechCanvas == null
+                    ? null
+                    : _speechCanvas.GetValue(__instance) as Canvas;
+                RectTransform parent = bubble.parent as RectTransform;
+                Vector2 local;
+                if (parent != null
+                    && RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                        parent,
+                        screen,
+                        canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+                            ? canvas.worldCamera
+                            : null,
+                        out local))
+                {
+                    bubble.anchoredPosition = local;
+                }
+            }
+            catch (Exception)
+            {
+                // Bubble placement is cosmetic.
+            }
+        }
+
+        private static Vector3 ToScreenInViewport(Camera camera, Vector3 world)
+        {
+            Vector3 screen = camera.WorldToScreenPoint(world);
+            Rect viewport = camera.pixelRect;
+            if (!viewport.Contains(screen)
+                && screen.x >= 0f && screen.x <= viewport.width
+                && screen.y >= 0f && screen.y <= viewport.height)
+            {
+                screen.x += viewport.x;
+                screen.y += viewport.y;
+            }
+
+            return screen;
         }
 
         private static void PlacePositionOnly(Transform transform, Canvas canvas)

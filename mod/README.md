@@ -261,3 +261,12 @@ dotnet build mod/bootstrap/RemotePlayEnhanced.Bootstrap.csproj -c Release
 The mod build copies `0Harmony.dll` from the `Lib.Harmony` package. The app's
 release workflow assembles `winhttp.dll`, `doorstop_config.ini` and the three
 DLLs into the standalone bundle.
+
+### Split camera and area culling
+
+While split screen or a local dialogue is active, the mod suppresses the
+game's own `GameManager` camera zoom calls, which otherwise fight the viewport
+director. `BaseBiomeAreaCulling` only tracks `Camera.main`; in split screen the
+mod stops it from deactivating areas and forces the room's cullable areas
+active, so the second player can see and interact with objects outside the
+first player's view.

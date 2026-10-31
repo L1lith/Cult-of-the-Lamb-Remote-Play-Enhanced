@@ -27,6 +27,7 @@ namespace RemotePlayEnhanced
         internal const string Id = "dynamic-split-screen";
 
         internal static bool Active { get; private set; }
+        internal static bool IsSplitActive { get { return _splitActive; } }
         internal static string Reason { get; private set; }
 
         private static FieldInfo _playersField;

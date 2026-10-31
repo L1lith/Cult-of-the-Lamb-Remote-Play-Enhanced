@@ -113,6 +113,8 @@ namespace RemotePlayEnhanced
             DialogueNoFreezeFeature.Install(CotlmpPresent);
             BulkTitheFeature.Install(CotlmpPresent);
             FollowerInteractionUiFeature.Install();
+            CameraGuardFeature.Install();
+            CullingFeature.Install();
             TelemetryFeature.InstallPatches();
 
             _featuresInstalled = true;
@@ -190,6 +192,7 @@ namespace RemotePlayEnhanced
             {
                 FollowerInteractionUiFeature.Tick();
                 SplitScreenFeature.Tick(Settings, Time.deltaTime);
+                CullingFeature.Tick();
             }
             catch (Exception e)
             {
@@ -345,6 +348,18 @@ namespace RemotePlayEnhanced
                         : FeatureStatus.Unavailable,
                     FollowerInteractionUiFeature.Reason
                         ?? "local follower UI unavailable"),
+                new FeatureStatus(
+                    CameraGuardFeature.Id,
+                    CameraGuardFeature.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    CameraGuardFeature.Reason ?? "camera guard unavailable"),
+                new FeatureStatus(
+                    CullingFeature.Id,
+                    CullingFeature.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    CullingFeature.Reason ?? "area culling unavailable"),
                 new FeatureStatus(
                     BulkTitheFeature.Id,
                     !Settings.EnableBulkTithes.Value
