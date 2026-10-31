@@ -41,6 +41,7 @@ namespace RemotePlayEnhanced
         private static FieldInfo _dialogueControlCameraField;
         private static FieldInfo _dialogueIsPlayingField;
         private static FieldInfo _dialogueSpeechField;
+        private static FieldInfo _dialogueIsBarkField;
         private static Type _speechBubbleType;
         private static FieldInfo _speechBubbleRT;
         private static FieldInfo _speechTarget;
@@ -389,6 +390,7 @@ namespace RemotePlayEnhanced
                     _dialogueControlCameraField = AccessTools.Field(_dialogueType, "ControlCamera");
                     _dialogueIsPlayingField = AccessTools.Field(_dialogueType, "isPlaying");
                     _dialogueSpeechField = AccessTools.Field(_dialogueType, "SpeechBubble");
+                    _dialogueIsBarkField = AccessTools.Field(_dialogueType, "isBark");
                     MethodInfo playDialogue = AccessTools.Method(_dialogueType, "Play");
                     if (playDialogue != null)
                     {
@@ -522,13 +524,16 @@ namespace RemotePlayEnhanced
 
         private static bool TimeScalePrefix(ref float __0)
         {
-            if (Active && _dialogueOpen)
+            if (Active && _dialogueOpen && !IsBark())
                 __0 = 1f;
             return true;
         }
 
         private static void DialoguePrefix()
         {
+            if (IsBark())
+                return;
+
             Plugin.Log.LogInfo(
                 "FollowerUI: dialogue prefix; active=" + Active
                 + " coop=" + CoopActive());
@@ -1009,9 +1014,9 @@ namespace RemotePlayEnhanced
 
             DebugSnapshot();
 
-            if (CoopActive() && IsConversationActive())
+            if (CoopActive() && IsConversationActive() && !IsBark())
             {
-                if (_dialogueOpen && Time.timeScale == 0f)
+                if (_dialogueOpen && !IsBark() && Time.timeScale == 0f)
                     Time.timeScale = 1f;
 
                 DisableDepthOfField();
@@ -1035,14 +1040,14 @@ namespace RemotePlayEnhanced
                 bool playing = _dialogueIsPlayingField != null
                                && _dialogueIsPlayingField.GetValue(null) is bool
                                && (bool)_dialogueIsPlayingField.GetValue(null);
-                if (playing && !_dialogueInitialized)
+                if (playing && !IsBark() && !_dialogueInitialized)
                 {
                     Plugin.Log.LogInfo(
                         "FollowerUI: isPlaying fallback; active=" + Active
                         + " coop=" + CoopActive());
                     EnsureLocalDialogue();
                 }
-                else if (!playing && _dialogueOpen)
+                else if (!playing && _dialogueOpen && !IsBark())
                 {
                     Plugin.Log.LogInfo("FollowerUI: isPlaying ended dialogue.");
                     EndLocalDialogue();
@@ -1157,6 +1162,20 @@ namespace RemotePlayEnhanced
             {
                 Plugin.Log.LogWarning("FollowerUI tick failed: " + e.Message);
                 _positioned = false;
+            }
+        }
+
+        private static bool IsBark()
+        {
+            try
+            {
+                return _dialogueIsBarkField != null
+                       && _dialogueIsBarkField.GetValue(null) is bool
+                       && (bool)_dialogueIsBarkField.GetValue(null);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
@@ -1291,7 +1310,7 @@ namespace RemotePlayEnhanced
 
         private static void SpeechBubblePostfix(MonoBehaviour __instance)
         {
-            if (!Active || !_dialogueOpen)
+            if (!Active || !_dialogueOpen || IsBark())
                 return;
 
             try
