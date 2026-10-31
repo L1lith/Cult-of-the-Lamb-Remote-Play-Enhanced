@@ -45,8 +45,10 @@ namespace RemotePlayEnhanced
         private static FieldInfo _letterBoxIsPlaying;
         private static FieldInfo _cameraConversation;
         private static FieldInfo _managerConversation;
+        private static FieldInfo _managerInstance;
         private static Type _dialogueWheelType;
         private static int _lastDebug;
+        private static int _lastSuppressLog;
         private static FieldInfo _biomeDepthField;
         private static FieldInfo _effectEnabledField;
         private static PropertyInfo _effectEnabledProperty;
@@ -282,8 +284,12 @@ namespace RemotePlayEnhanced
                 }
 
                 if (_conversationType != null)
+                {
                     _managerConversation = AccessTools.Field(
                         _conversationType, "IN_CONVERSATION");
+                    _managerInstance = AccessTools.Field(
+                        _conversationType, "instance");
+                }
 
                 _dialogueWheelType = AccessTools.TypeByName("MMTools.DialogueWheel");
 
@@ -637,8 +643,12 @@ namespace RemotePlayEnhanced
                 }
 
                 if (_conversationType != null)
+                {
                     _managerConversation = AccessTools.Field(
                         _conversationType, "IN_CONVERSATION");
+                    _managerInstance = AccessTools.Field(
+                        _conversationType, "instance");
+                }
 
                 _dialogueWheelType = AccessTools.TypeByName("MMTools.DialogueWheel");
 
@@ -946,6 +956,15 @@ namespace RemotePlayEnhanced
                 ForceCameraStopped();
                 HideLetterbox();
                 SetConversationMode(false);
+
+                int now = Environment.TickCount;
+                int elapsed = unchecked(now - _lastSuppressLog);
+                if (elapsed > 5000 || elapsed < 0)
+                {
+                    _lastSuppressLog = now;
+                    Plugin.Log.LogInfo(
+                        "FollowerUI: suppressing conversation camera/letterbox.");
+                }
             }
 
             try
@@ -1065,6 +1084,24 @@ namespace RemotePlayEnhanced
             }
         }
 
+        private static bool ManagerConversation()
+        {
+            if (_managerConversation == null || _managerInstance == null)
+                return false;
+
+            try
+            {
+                object manager = _managerInstance.GetValue(null);
+                return manager != null
+                       && _managerConversation.GetValue(manager) is bool
+                       && (bool)_managerConversation.GetValue(manager);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         private static bool IsConversationActive()
         {
             try
@@ -1077,9 +1114,7 @@ namespace RemotePlayEnhanced
                     && _letterBoxIsPlaying.GetValue(null) is bool
                     && (bool)_letterBoxIsPlaying.GetValue(null))
                     return true;
-                if (_managerConversation != null
-                    && _managerConversation.GetValue(null) is bool
-                    && (bool)_managerConversation.GetValue(null))
+                if (ManagerConversation())
                     return true;
                 object follow = CameraFollowInstance();
                 return _cameraConversation != null && follow != null
@@ -1107,9 +1142,7 @@ namespace RemotePlayEnhanced
                 bool mm = _dialogueIsPlayingField != null
                           && _dialogueIsPlayingField.GetValue(null) is bool
                           && (bool)_dialogueIsPlayingField.GetValue(null);
-                bool manager = _managerConversation != null
-                               && _managerConversation.GetValue(null) is bool
-                               && (bool)_managerConversation.GetValue(null);
+                bool manager = ManagerConversation();
                 object follow = CameraFollowInstance();
                 bool cameraConv = _cameraConversation != null && follow != null
                                   && _cameraConversation.GetValue(follow) is bool
