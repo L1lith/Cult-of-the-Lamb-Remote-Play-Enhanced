@@ -47,6 +47,7 @@ namespace RemotePlayEnhanced
         private static object _depthSettings;
         private static bool _depthOriginalEnabled;
         private static bool _depthSaved;
+        private static FieldInfo _cameraIsMovingField;
         private static FieldInfo _coopActive;
         private static FieldInfo _playerInstance;
         private static FieldInfo _interactionPlayer;
@@ -257,6 +258,13 @@ namespace RemotePlayEnhanced
                         gameManager, "CameraSetOffset", new[] { typeof(Vector3) });
                     _cameraConversationMode = AccessTools.Method(
                         gameManager, "CameraSetConversationMode", new[] { typeof(bool) });
+                }
+
+                Type cameraFollow = AccessTools.TypeByName("CameraFollowTarget");
+                if (cameraFollow != null)
+                {
+                    _cameraIsMovingField = AccessTools.Field(
+                        cameraFollow, "<IsMoving>k__BackingField");
                 }
 
                 Type biome = AccessTools.TypeByName("BiomeConstants");
@@ -471,6 +479,7 @@ namespace RemotePlayEnhanced
                 ResetCameraOffset();
                 HideLetterbox();
                 DisableDepthOfField();
+                ForceCameraStopped();
 
                 _dialogueRootObject = _dialogueInstanceField == null
                     ? null
@@ -524,6 +533,43 @@ namespace RemotePlayEnhanced
             RestoreDepthOfField();
         }
 
+        private static void ForceCameraStopped()
+        {
+            if (_cameraIsMovingField == null)
+                return;
+
+            try
+            {
+                _cameraIsMovingField.SetValue(
+                    _cameraIsMovingField.IsStatic ? null : CameraFollowInstance(),
+                    false);
+            }
+            catch (Exception)
+            {
+                // The camera may not exist yet.
+            }
+        }
+
+        private static object CameraFollowInstance()
+        {
+            if (_getGameManager == null)
+                return null;
+
+            try
+            {
+                object manager = _getGameManager.Invoke(null, null);
+                if (manager == null)
+                    return null;
+
+                PropertyInfo property = manager.GetType().GetProperty("CamFollowTarget");
+                return property == null ? null : property.GetValue(manager, null);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private static void DisableDepthOfField()
         {
             if (_biomeDepthField == null
@@ -535,7 +581,14 @@ namespace RemotePlayEnhanced
                 object settings = _depthSettings;
                 if (settings == null)
                 {
-                    Type biome = AccessTools.TypeByName("BiomeConstants");
+                    Type cameraFollow = AccessTools.TypeByName("CameraFollowTarget");
+                if (cameraFollow != null)
+                {
+                    _cameraIsMovingField = AccessTools.Field(
+                        cameraFollow, "<IsMoving>k__BackingField");
+                }
+
+                Type biome = AccessTools.TypeByName("BiomeConstants");
                     UnityEngine.Object instance = biome == null
                         ? null
                         : UnityEngine.Object.FindObjectOfType(biome);
@@ -830,6 +883,7 @@ namespace RemotePlayEnhanced
             if (_dialogueOpen)
             {
                 DisableDepthOfField();
+                ForceCameraStopped();
                 if (_dialogueRoot != null)
                 {
                     Place(_dialogueRoot, _dialogueOriginalScale, _dialogueCanvas);
