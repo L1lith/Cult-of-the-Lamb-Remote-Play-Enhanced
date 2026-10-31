@@ -49,7 +49,8 @@ Everything downstream indexes that array. The mod deliberately does **not**
 resize it during assembly load: some game initialisation paths expect the
 vanilla two-player array until a co-op session exists. Once `CoopActive` is
 true, the mod replaces it with one sized for four slots, then calls the game's
-own `HandleCoopCreation` routine once a second. That routine walks the
+own `HandleCoopCreation` routine once after the capacity increase and again
+when a controller connects. That routine walks the
 unclaimed slots, checks the matching Rewired player for joysticks and spawns a
 guest per controller. It exists in the shipped assembly but has no callers, so
 the pause-menu flow cannot reach it on its own.

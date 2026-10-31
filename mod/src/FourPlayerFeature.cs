@@ -43,6 +43,12 @@ namespace RemotePlayEnhanced
         private static int _lastTick;
         private static bool _loggedFailure;
         private static bool _resizeLogged;
+        private static Harmony _harmony;
+        private static bool _controllerConnected;
+        private static bool _initialScanPending;
+        private static int _initialScanAt;
+        private static PropertyInfo _rewiredControllers;
+        private static PropertyInfo _joystickCount;
 
         internal static void Install(bool cotlmpPresent)
         {
@@ -52,6 +58,9 @@ namespace RemotePlayEnhanced
             _loggedFailure = false;
             _resizeLogged = false;
             _lastTick = 0;
+            _controllerConnected = false;
+            _initialScanPending = false;
+            _initialScanAt = 0;
 
             try
             {
@@ -99,6 +108,36 @@ namespace RemotePlayEnhanced
             _instance = AccessTools.Field(_coopManager, "Instance");
             _handleCreation = AccessTools.Method(_coopManager, "HandleCoopCreation");
             _isSpawning = AccessTools.PropertyGetter(_coopManager, "IsSpawningOrRemovingPlayer");
+
+            Type reInput = AccessTools.TypeByName("Rewired.ReInput");
+            _rewiredControllers = reInput == null
+                ? null
+                : reInput.GetProperty(
+                    "controllers", BindingFlags.Public | BindingFlags.Static);
+            if (_rewiredControllers != null)
+            {
+                _joystickCount = _rewiredControllers.PropertyType.GetProperty(
+                    "joystickCount", BindingFlags.Public | BindingFlags.Instance);
+            }
+
+            // Scan once after the capacity increase, then only when a new
+            // controller connects. A once-per-second scan can race the summon
+            // animation and restart it.
+            MethodInfo onControllerConnected = AccessTools.Method(
+                _coopManager, "OnControllerConnected");
+            if (onControllerConnected != null)
+            {
+                MethodInfo postfix = typeof(FourPlayerFeature).GetMethod(
+                    "OnControllerConnectedPostfix",
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                if (postfix != null)
+                {
+                    _harmony = new Harmony(Plugin.Guid + ".fourplayers");
+                    _harmony.Patch(
+                        onControllerConnected,
+                        postfix: new HarmonyMethod(postfix));
+                }
+            }
 
             Type gameManager = AccessTools.TypeByName("GameManager");
             if (gameManager != null)
@@ -192,6 +231,8 @@ namespace RemotePlayEnhanced
                         return;
 
                     Resized = true;
+                    _initialScanPending = true;
+                    _initialScanAt = now + 2000;
                     if (!_resizeLogged)
                     {
                         _resizeLogged = true;
@@ -199,11 +240,30 @@ namespace RemotePlayEnhanced
                             "FourPlayer: two players active; raised slots to " + MaxPlayers);
                     }
 
-                    // Do not scan in the same tick as the resize. Give the
-                    // game a frame before looking for third/fourth controllers.
                     _lastTick = now;
                     return;
                 }
+
+                if (_initialScanPending)
+                {
+                    if (unchecked(now - _initialScanAt) < 0)
+                        return;
+
+                    _initialScanPending = false;
+                    _controllerConnected = false;
+
+                    // With only one gamepad there is no third/fourth player
+                    // to create; avoid a phantom spawn during the second
+                    // player's summon animation.
+                    if (JoystickCount() == 1)
+                        return;
+                }
+                else if (!_controllerConnected)
+                {
+                    return;
+                }
+
+                _controllerConnected = false;
 
                 slots = _allPlayers.GetValue(null) as Array;
                 if (slots == null)
@@ -222,6 +282,31 @@ namespace RemotePlayEnhanced
             {
                 LogOnce(e);
             }
+        }
+
+        private static int JoystickCount()
+        {
+            if (_rewiredControllers == null || _joystickCount == null)
+                return -1;
+
+            try
+            {
+                object controllers = _rewiredControllers.GetValue(null, null);
+                if (controllers == null)
+                    return -1;
+
+                object value = _joystickCount.GetValue(controllers, null);
+                return value is int ? (int)value : -1;
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
+        private static void OnControllerConnectedPostfix()
+        {
+            _controllerConnected = true;
         }
 
         private static int CountActive(Array slots)
