@@ -40,6 +40,7 @@ namespace RemotePlayEnhanced
         private static FieldInfo _dialogueInstanceField;
         private static FieldInfo _dialogueControlCameraField;
         private static FieldInfo _dialogueIsPlayingField;
+        private static FieldInfo _dialogueSpeechField;
         private static MethodInfo _cameraConversationMode;
         private static MethodInfo _letterBoxHide;
         private static FieldInfo _letterBoxIsPlaying;
@@ -97,6 +98,7 @@ namespace RemotePlayEnhanced
 
         private static GameObject _dialogueRootObject;
         private static Transform _dialogueRoot;
+        private static Component _dialogueSpeech;
         private static Canvas _dialogueCanvas;
         private static Vector3 _dialogueOriginalPosition;
         private static Vector3 _dialogueOriginalScale;
@@ -343,6 +345,7 @@ namespace RemotePlayEnhanced
                     _dialogueInstanceField = AccessTools.Field(_dialogueType, "Instance");
                     _dialogueControlCameraField = AccessTools.Field(_dialogueType, "ControlCamera");
                     _dialogueIsPlayingField = AccessTools.Field(_dialogueType, "isPlaying");
+                    _dialogueSpeechField = AccessTools.Field(_dialogueType, "SpeechBubble");
                     MethodInfo playDialogue = AccessTools.Method(_dialogueType, "Play");
                     if (playDialogue != null)
                     {
@@ -535,6 +538,10 @@ namespace RemotePlayEnhanced
                 _dialogueCanvas = _dialogueRootObject == null
                     ? null
                     : _dialogueRootObject.GetComponentInParent<Canvas>();
+                _dialogueSpeech = _dialogueRootObject == null || _dialogueSpeechField == null
+                    ? null
+                    : _dialogueSpeechField.GetValue(
+                        _dialogueRootObject.GetComponent(_dialogueType)) as Component;
 
                 if (_dialogueRoot != null)
                 {
@@ -582,6 +589,7 @@ namespace RemotePlayEnhanced
             _dialogueRoot = null;
             _dialogueRootObject = null;
             _dialogueCanvas = null;
+            _dialogueSpeech = null;
             RestoreDepthOfField();
         }
 
@@ -992,10 +1000,11 @@ namespace RemotePlayEnhanced
                 DisableDepthOfField();
                 ForceCameraStopped();
                 if (_dialogueRoot != null)
-                {
                     Place(_dialogueRoot, _dialogueOriginalScale, _dialogueCanvas);
+                if (_dialogueSpeech != null)
+                    PlacePositionOnly(_dialogueSpeech.transform, _dialogueCanvas);
+                if (_dialogueRoot != null)
                     return;
-                }
             }
 
             if (_conversationOpen && _conversationWheel != null)
@@ -1054,6 +1063,15 @@ namespace RemotePlayEnhanced
                 Vector3 screen = camera.WorldToScreenPoint(world);
 
                 Rect viewport = camera.pixelRect;
+                if (!viewport.Contains(screen)
+                    && screen.x >= 0f && screen.x <= viewport.width
+                    && screen.y >= 0f && screen.y <= viewport.height)
+                {
+                    // Some Unity variants report viewport-local pixels.
+                    screen.x += viewport.x;
+                    screen.y += viewport.y;
+                }
+
                 float margin = 48f;
                 screen.x = Mathf.Clamp(screen.x, viewport.x + margin, viewport.xMax - margin);
                 screen.y = Mathf.Clamp(screen.y + 90f, viewport.y + margin, viewport.yMax - margin);
@@ -1193,6 +1211,57 @@ namespace RemotePlayEnhanced
             catch (Exception)
             {
                 // Diagnostics only.
+            }
+        }
+
+        private static void PlacePositionOnly(Transform transform, Canvas canvas)
+        {
+            if (transform == null)
+                return;
+
+            try
+            {
+                Component player = Player();
+                if (player == null)
+                    return;
+
+                Camera camera = SplitScreenFeature.CameraForPlayer(player);
+                if (camera == null)
+                    camera = Camera.main;
+                if (camera == null)
+                    return;
+
+                Vector3 screen = camera.WorldToScreenPoint(
+                    player.transform.position + Vector3.up * 2.2f);
+                Rect viewport = camera.pixelRect;
+                if (!viewport.Contains(screen)
+                    && screen.x >= 0f && screen.x <= viewport.width
+                    && screen.y >= 0f && screen.y <= viewport.height)
+                {
+                    screen.x += viewport.x;
+                    screen.y += viewport.y;
+                }
+
+                float margin = 48f;
+                screen.x = Mathf.Clamp(screen.x, viewport.x + margin, viewport.xMax - margin);
+                screen.y = Mathf.Clamp(screen.y + 90f, viewport.y + margin, viewport.yMax - margin);
+
+                if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+                {
+                    Camera uiCamera = canvas.worldCamera;
+                    if (uiCamera != null)
+                    {
+                        transform.position = uiCamera.ScreenToWorldPoint(
+                            new Vector3(screen.x, screen.y, Mathf.Max(1f, canvas.planeDistance)));
+                        return;
+                    }
+                }
+
+                transform.position = new Vector3(screen.x, screen.y, 0f);
+            }
+            catch (Exception)
+            {
+                // UI placement is cosmetic.
             }
         }
 

@@ -166,10 +166,12 @@ namespace RemotePlayEnhanced
 
             // A local follower summary is not a global pause; keep split view
             // alive while one player is reading it.
+            bool conversation = IsConversation();
             bool localConversation = FollowerInteractionUiFeature.SummaryOpen
-                                     || (DialogueNoFreezeFeature.IsCoopActive
+                                     || (conversation
+                                         && DialogueNoFreezeFeature.IsCoopActive
                                          && !DialogueNoFreezeFeature.Scripted);
-            if (IsConversation())
+            if (conversation)
             {
                 if (!localConversation)
                 {
@@ -196,7 +198,9 @@ namespace RemotePlayEnhanced
                 float splitThreshold = Mathf.Max(
                     settings.MergeDistance.Value + 0.01f, settings.SplitDistance.Value);
                 float spread = CurrentSpread();
-                if (_mode == SplitScreenMath.Mode.Merged && spread < splitThreshold)
+                if (!localConversation
+                    && _mode == SplitScreenMath.Mode.Merged
+                    && spread < splitThreshold)
                 {
                     if (Positions.Count >= 2
                         && Time.realtimeSinceStartup - _lastSpreadLog > 5f)
@@ -215,6 +219,7 @@ namespace RemotePlayEnhanced
 
             CopyPositions();
             SplitScreenMath.Config config = BuildConfig(main, settings);
+            config.ForceSplit = localConversation && Positions.Count >= 2;
             SplitScreenMath.Plan plan = SplitScreenMath.Solve(
                 _positionsArray, _mode, _timeInMode, config);
 

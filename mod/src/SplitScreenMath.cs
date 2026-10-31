@@ -61,6 +61,7 @@ namespace RemotePlayEnhanced
             internal float MaxSize;
             internal float ScreenAspect;
             internal float DwellSeconds;
+            internal bool ForceSplit;
         }
 
         internal struct Plan
@@ -85,7 +86,11 @@ namespace RemotePlayEnhanced
             float spread = MaxPairwiseSpread(players);
 
             Mode candidate;
-            if (previous == Mode.Merged)
+            if (cfg.ForceSplit && players.Length >= 2)
+            {
+                candidate = ChooseSplit(players, cfg);
+            }
+            else if (previous == Mode.Merged)
             {
                 candidate = spread >= cfg.SplitDistance
                     ? ChooseSplit(players, cfg)
@@ -99,7 +104,8 @@ namespace RemotePlayEnhanced
             }
 
             // Do not oscillate between the two split layouts immediately.
-            if (candidate != Mode.Merged
+            if (!cfg.ForceSplit
+                && candidate != Mode.Merged
                 && previous != Mode.Merged
                 && candidate != previous
                 && timeInMode < cfg.DwellSeconds)
