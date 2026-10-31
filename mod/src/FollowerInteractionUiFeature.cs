@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -40,6 +41,12 @@ namespace RemotePlayEnhanced
         private static FieldInfo _dialogueControlCameraField;
         private static MethodInfo _cameraConversationMode;
         private static MethodInfo _letterBoxHide;
+        private static FieldInfo _biomeDepthField;
+        private static FieldInfo _effectEnabledField;
+        private static PropertyInfo _effectEnabledProperty;
+        private static object _depthSettings;
+        private static bool _depthOriginalEnabled;
+        private static bool _depthSaved;
         private static FieldInfo _coopActive;
         private static FieldInfo _playerInstance;
         private static FieldInfo _interactionPlayer;
@@ -252,6 +259,22 @@ namespace RemotePlayEnhanced
                         gameManager, "CameraSetConversationMode", new[] { typeof(bool) });
                 }
 
+                Type biome = AccessTools.TypeByName("BiomeConstants");
+                if (biome != null)
+                {
+                    _biomeDepthField = AccessTools.Field(biome, "depthoffield");
+                    if (_biomeDepthField != null)
+                    {
+                        Type settingsType = _biomeDepthField.FieldType;
+                        _effectEnabledField = AccessTools.Field(settingsType, "enabled");
+                        if (_effectEnabledField == null)
+                        {
+                            _effectEnabledProperty = AccessTools.Property(
+                                settingsType, "enabled");
+                        }
+                    }
+                }
+
                 _letterBoxType = AccessTools.TypeByName("LetterBox");
                 if (_letterBoxType != null)
                 {
@@ -287,9 +310,23 @@ namespace RemotePlayEnhanced
                     MethodInfo playDialogue = AccessTools.Method(_dialogueType, "Play");
                     if (playDialogue != null)
                     {
+                        MethodInfo dialoguePrefix = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "DialoguePrefix", BindingFlags.Static | BindingFlags.NonPublic);
                         MethodInfo dialoguePostfix = typeof(FollowerInteractionUiFeature).GetMethod(
                             "DialoguePostfix", BindingFlags.Static | BindingFlags.NonPublic);
-                        _harmony.Patch(playDialogue, postfix: new HarmonyMethod(dialoguePostfix));
+                        _harmony.Patch(
+                            playDialogue,
+                            prefix: new HarmonyMethod(dialoguePrefix),
+                            postfix: new HarmonyMethod(dialoguePostfix));
+                    }
+
+                    MethodInfo cameraWait = AccessTools.Method(
+                        _dialogueType, "WaitForCameraToStop");
+                    if (cameraWait != null)
+                    {
+                        MethodInfo waitPrefix = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "CameraWaitPrefix", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(cameraWait, prefix: new HarmonyMethod(waitPrefix));
                     }
 
                     MethodInfo closeDialogue = AccessTools.Method(_dialogueType, "Close");
@@ -396,6 +433,28 @@ namespace RemotePlayEnhanced
             return true;
         }
 
+        private static void DialoguePrefix()
+        {
+            if (Active && CoopActive())
+                _dialogueOpen = true;
+        }
+
+        private static bool CameraWaitPrefix(Action __0, ref IEnumerator __result)
+        {
+            if (!Active || !CoopActive() || !_dialogueOpen)
+                return true;
+
+            __result = ImmediateCameraWait(__0);
+            return false;
+        }
+
+        private static IEnumerator ImmediateCameraWait(Action callback)
+        {
+            yield return null;
+            if (callback != null)
+                callback();
+        }
+
         private static void DialoguePostfix()
         {
             if (!Active || !CoopActive())
@@ -411,6 +470,7 @@ namespace RemotePlayEnhanced
                 SetConversationMode(false);
                 ResetCameraOffset();
                 HideLetterbox();
+                DisableDepthOfField();
 
                 _dialogueRootObject = _dialogueInstanceField == null
                     ? null
@@ -461,6 +521,77 @@ namespace RemotePlayEnhanced
             _dialogueRoot = null;
             _dialogueRootObject = null;
             _dialogueCanvas = null;
+            RestoreDepthOfField();
+        }
+
+        private static void DisableDepthOfField()
+        {
+            if (_biomeDepthField == null
+                || (_effectEnabledField == null && _effectEnabledProperty == null)
+                || _depthSaved)
+                return;
+
+            try
+            {
+                Type biome = AccessTools.TypeByName("BiomeConstants");
+                UnityEngine.Object instance = biome == null
+                    ? null
+                    : UnityEngine.Object.FindObjectOfType(biome);
+                if (instance == null)
+                    return;
+
+                object settings = _biomeDepthField.GetValue(instance);
+                if (settings == null)
+                    return;
+
+                bool enabled;
+                if (_effectEnabledField != null)
+                {
+                    enabled = (bool)_effectEnabledField.GetValue(settings);
+                    _effectEnabledField.SetValue(settings, false);
+                }
+                else if (_effectEnabledProperty != null)
+                {
+                    enabled = (bool)_effectEnabledProperty.GetValue(settings, null);
+                    _effectEnabledProperty.SetValue(settings, false, null);
+                }
+                else
+                {
+                    return;
+                }
+
+                _depthSettings = settings;
+                _depthOriginalEnabled = enabled;
+                _depthSaved = true;
+            }
+            catch (Exception)
+            {
+                // Post-processing is optional; never break the conversation.
+            }
+        }
+
+        private static void RestoreDepthOfField()
+        {
+            if (!_depthSaved
+                || _depthSettings == null
+                || (_effectEnabledField == null && _effectEnabledProperty == null))
+                return;
+
+            try
+            {
+                if (_effectEnabledField != null)
+                    _effectEnabledField.SetValue(_depthSettings, _depthOriginalEnabled);
+                else if (_effectEnabledProperty != null)
+                    _effectEnabledProperty.SetValue(
+                        _depthSettings, _depthOriginalEnabled, null);
+            }
+            catch (Exception)
+            {
+                // The room may have been destroyed.
+            }
+
+            _depthSettings = null;
+            _depthSaved = false;
         }
 
         private static void SetConversationMode(bool value)
