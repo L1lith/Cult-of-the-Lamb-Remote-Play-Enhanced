@@ -101,8 +101,10 @@ namespace RemotePlayEnhanced
                 _firstSeen = Time.realtimeSinceStartup;
             }
 
-            // Let LoadMainMenu.Start initialise its video/transition state.
-            if (Time.realtimeSinceStartup - _firstSeen < 0.75f)
+            // Let the splash run long enough for LocalizationManager.SetupFonts
+            // and the menu assets to initialise. Skipping at 0.75 s left the
+            // first loaded base without its follower until a room reload.
+            if (Time.realtimeSinceStartup - _firstSeen < 3f)
                 return;
 
             Skip(_instance);
