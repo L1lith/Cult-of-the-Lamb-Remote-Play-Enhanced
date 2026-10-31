@@ -119,12 +119,13 @@ visible but unable to advance.
 
 ### Local follower interaction
 
-Vanilla `UIFollowerInteraction.Show` sets `Time.timeScale = 0`, moves the shared
-camera and covers the whole screen. In co-op the mod keeps time running and
-repositions the panel above the interacting player. The panel is clamped to
-that player's split-screen viewport when split screen is active. `Show` and
-`Close` are Harmony-patched; the original container position and scale are
-restored on close.
+Vanilla `UIManager.ShowFollowerSummaryMenu` calls
+`SetMenuInstance(instance, 0f, ...)`, which sets `Time.timeScale = 0`, and the
+interaction path moves the shared camera. In co-op the mod restores time and
+the camera offset, keeps split screen alive, and repositions the summary canvas
+above the interacting player. The canvas is clamped to that player's
+split-screen viewport when split screen is active. The original position and
+scale are restored when the summary closes.
 
 ### Dialogue no-freeze
 

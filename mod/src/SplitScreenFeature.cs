@@ -164,7 +164,10 @@ namespace RemotePlayEnhanced
                 return;
             }
 
-            if (IsConversation() || IsInMenu())
+            // A local follower summary is not a global pause; keep split view
+            // alive while one player is reading it.
+            if ((IsConversation() || IsInMenu())
+                && !FollowerInteractionUiFeature.SummaryOpen)
             {
                 Merge();
                 return;

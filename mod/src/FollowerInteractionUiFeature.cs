@@ -23,11 +23,16 @@ namespace RemotePlayEnhanced
 
         private static Type _uiType;
         private static Type _interactionType;
+        private static Type _summaryType;
+        private static Type _uiMenuBaseType;
         private static FieldInfo _containerField;
         private static FieldInfo _canvasField;
+        private static FieldInfo _summaryCanvasField;
         private static FieldInfo _coopActive;
         private static FieldInfo _playerInstance;
         private static FieldInfo _interactionPlayer;
+        private static MethodInfo _getGameManager;
+        private static MethodInfo _setCameraOffset;
         private static Harmony _harmony;
 
         private static MonoBehaviour _instance;
@@ -37,6 +42,16 @@ namespace RemotePlayEnhanced
         private static bool _saved;
         private static bool _positioned;
 
+        private static MonoBehaviour _summaryInstance;
+        private static Canvas _summaryCanvasComponent;
+        private static GameObject _summaryCanvas;
+        private static Vector3 _summaryOriginalPosition;
+        private static Vector3 _summaryOriginalScale;
+        private static bool _summarySaved;
+        private static bool _summaryOpen;
+
+        internal static bool SummaryOpen { get { return _summaryOpen; } }
+
         internal static void Install()
         {
             Active = false;
@@ -45,6 +60,11 @@ namespace RemotePlayEnhanced
             _container = null;
             _saved = false;
             _positioned = false;
+            _summaryInstance = null;
+            _summaryCanvas = null;
+            _summaryCanvasComponent = null;
+            _summarySaved = false;
+            _summaryOpen = false;
 
             try
             {
@@ -92,6 +112,39 @@ namespace RemotePlayEnhanced
                 _harmony.Patch(show, postfix: new HarmonyMethod(showPostfix));
                 _harmony.Patch(close, prefix: new HarmonyMethod(closePrefix));
 
+                _uiMenuBaseType = AccessTools.TypeByName("Lamb.UI.UIMenuBase");
+                if (_uiMenuBaseType != null)
+                    _summaryCanvasField = AccessTools.Field(_uiMenuBaseType, "_canvas");
+
+                _summaryType = AccessTools.TypeByName(
+                    "Lamb.UI.UIFollowerSummaryMenuController");
+                Type uiManager = AccessTools.TypeByName("Lamb.UI.UIManager");
+                MethodInfo showSummary = uiManager == null
+                    ? null
+                    : AccessTools.Method(uiManager, "ShowFollowerSummaryMenu");
+                if (showSummary != null && _summaryType != null)
+                {
+                    MethodInfo summaryPostfix = typeof(FollowerInteractionUiFeature).GetMethod(
+                        "SummaryPostfix", BindingFlags.Static | BindingFlags.NonPublic);
+                    _harmony.Patch(showSummary, postfix: new HarmonyMethod(summaryPostfix));
+
+                    MethodInfo onHide = AccessTools.Method(_summaryType, "OnHideCompleted");
+                    if (onHide != null)
+                    {
+                        MethodInfo summaryClosed = typeof(FollowerInteractionUiFeature).GetMethod(
+                            "SummaryClosed", BindingFlags.Static | BindingFlags.NonPublic);
+                        _harmony.Patch(onHide, prefix: new HarmonyMethod(summaryClosed));
+                    }
+                }
+
+                Type gameManager = AccessTools.TypeByName("GameManager");
+                if (gameManager != null)
+                {
+                    _getGameManager = AccessTools.Method(gameManager, "GetInstance");
+                    _setCameraOffset = AccessTools.Method(
+                        gameManager, "CameraSetOffset", new[] { typeof(Vector3) });
+                }
+
                 Active = true;
                 Reason = "follower interaction is local to the interacting player";
             }
@@ -136,6 +189,85 @@ namespace RemotePlayEnhanced
             }
         }
 
+        private static void SummaryPostfix(object __result)
+        {
+            if (!Active || !CoopActive())
+                return;
+
+            MonoBehaviour instance = __result as MonoBehaviour;
+            if (instance == null)
+                return;
+
+            try
+            {
+                _summaryInstance = instance;
+                _summaryOpen = true;
+                Time.timeScale = 1f;
+                ResetCameraOffset();
+
+                _summaryCanvasComponent = _summaryCanvasField == null
+                    ? null
+                    : _summaryCanvasField.GetValue(instance) as Canvas;
+                _summaryCanvas = _summaryCanvasComponent != null
+                    ? _summaryCanvasComponent.gameObject
+                    : instance.gameObject;
+
+                Transform transform = _summaryCanvas.transform;
+                _summaryOriginalPosition = transform.localPosition;
+                _summaryOriginalScale = transform.localScale;
+                _summarySaved = true;
+
+                Plugin.Log.LogInfo(
+                    "FollowerUI: local follower summary for " + PlayerName() + ".");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FollowerUI summary failed: " + e.Message);
+            }
+        }
+
+        private static void SummaryClosed()
+        {
+            if (!_summaryOpen)
+                return;
+
+            try
+            {
+                if (_summaryCanvas != null && _summarySaved)
+                {
+                    _summaryCanvas.transform.localPosition = _summaryOriginalPosition;
+                    _summaryCanvas.transform.localScale = _summaryOriginalScale;
+                }
+            }
+            catch (Exception)
+            {
+                // The object may already be destroyed; closing must not throw.
+            }
+
+            _summaryOpen = false;
+            _summarySaved = false;
+            _summaryInstance = null;
+            _summaryCanvas = null;
+            _summaryCanvasComponent = null;
+        }
+
+        private static void ResetCameraOffset()
+        {
+            if (_getGameManager == null || _setCameraOffset == null)
+                return;
+
+            try
+            {
+                object manager = _getGameManager.Invoke(null, null);
+                if (manager != null)
+                    _setCameraOffset.Invoke(manager, new object[] { Vector3.zero });
+            }
+            catch (Exception)
+            {
+                // Camera offset is cosmetic; never let it break the menu.
+            }
+        }
+
         private static void ClosePrefix()
         {
             if (!_positioned)
@@ -162,7 +294,27 @@ namespace RemotePlayEnhanced
 
         internal static void Tick()
         {
-            if (!Active || !_positioned || _instance == null || _container == null)
+            if (!Active)
+                return;
+
+            if (_summaryOpen && _summaryCanvas != null)
+            {
+                Place(_summaryCanvas.transform, _summaryOriginalScale, _summaryCanvasComponent);
+                return;
+            }
+
+            if (!_positioned || _instance == null || _container == null)
+                return;
+
+            Canvas canvas = _canvasField == null
+                ? null
+                : _canvasField.GetValue(_instance) as Canvas;
+            Place(_container, _originalScale, canvas);
+        }
+
+        private static void Place(Transform container, Vector3 originalScale, Canvas canvas = null)
+        {
+            if (container == null)
                 return;
 
             try
@@ -185,28 +337,24 @@ namespace RemotePlayEnhanced
                 screen.x = Mathf.Clamp(screen.x, viewport.x + margin, viewport.xMax - margin);
                 screen.y = Mathf.Clamp(screen.y + 90f, viewport.y + margin, viewport.yMax - margin);
 
-                Canvas canvas = _canvasField == null
-                    ? null
-                    : _canvasField.GetValue(_instance) as Canvas;
-
                 if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
                 {
                     Camera uiCamera = canvas.worldCamera;
                     if (uiCamera != null)
                     {
                         float depth = Mathf.Max(1f, canvas.planeDistance);
-                        _container.position = uiCamera.ScreenToWorldPoint(
+                        container.position = uiCamera.ScreenToWorldPoint(
                             new Vector3(screen.x, screen.y, depth));
                     }
                 }
                 else
                 {
-                    _container.position = new Vector3(screen.x, screen.y, 0f);
+                    container.position = new Vector3(screen.x, screen.y, 0f);
                 }
 
-                Vector3 scale = _originalScale * 0.62f;
+                Vector3 scale = originalScale * 0.62f;
                 if (scale.sqrMagnitude > 0.0001f)
-                    _container.localScale = scale;
+                    container.localScale = scale;
             }
             catch (Exception e)
             {
