@@ -83,6 +83,10 @@ namespace RemotePlayEnhanced
 
         private static PropertyInfo _navigationProperty;
         private static MethodInfo _selectMethod;
+        private static Type _navigatorType;
+        private static Type _mmSelectableType;
+        private static MethodInfo _changeSelection;
+        private static Component _navigator;
         private static int _lastSelected;
         private static PropertyInfo _currentSelectedProperty;
         private static GameObject _panel;
@@ -138,6 +142,16 @@ namespace RemotePlayEnhanced
 
                 _onClickProperty = FindProperty(_buttonType, "onClick");
                 _selectMethod = FindMethod(_buttonType, "Select");
+
+                // The pause menu moves its cursor with its own navigator, which
+                // keeps a current selectable and asks it FindSelectableOnDown/Up.
+                // Nothing outside that loop is reachable, so the page has to hand
+                // its rows to the navigator instead of only telling the EventSystem.
+                _navigatorType = FindType("src.UINavigator.UINavigatorNew");
+                _mmSelectableType = FindType("src.UINavigator.IMMSelectable");
+                _changeSelection = _navigatorType == null
+                    ? null
+                    : FindMethod(_navigatorType, "ChangeSelection");
                 _tmpTextProperty = FindProperty(_tmpTextType, "text");
 
                 Type eventSystem = FindType("UnityEngine.EventSystems.EventSystem");
@@ -739,9 +753,10 @@ namespace RemotePlayEnhanced
                     Padding + i * (width + TabGap), -Padding);
 
                 bool current = i == _tab;
-                SetText(
-                    FindText(button),
-                    current ? "[ " + TabNames[i] + " ]" : TabNames[i]);
+                Component tabText = FindText(button);
+                SetText(tabText, current ? "[ " + TabNames[i] + " ]" : TabNames[i]);
+                SetMember(tabText, "fontSize", 20f);
+                SetMember(tabText, "enableWordWrapping", false);
 
                 TabButtons.Add(button.GetComponent(_buttonType));
             }
@@ -1071,6 +1086,10 @@ namespace RemotePlayEnhanced
             if (go == null)
                 return;
 
+            // Prefer the game's own navigator: it owns the cursor in this menu.
+            if (SelectThroughNavigator(go))
+                return;
+
             for (int i = 0; i < Rows.Count; i++)
             {
                 if (Rows[i].GameObject == go)
@@ -1198,6 +1217,51 @@ namespace RemotePlayEnhanced
             }
 
             Active = false;
+        }
+
+        private static bool SelectThroughNavigator(GameObject go)
+        {
+            if (_changeSelection == null || _mmSelectableType == null)
+                return false;
+
+            try
+            {
+                Component mm = go.GetComponent(_mmSelectableType);
+                if (mm == null)
+                    return false;
+
+                Component navigator = Navigator();
+                if (navigator == null)
+                    return false;
+
+                _changeSelection.Invoke(navigator, new object[] { mm });
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static Component Navigator()
+        {
+            if (_navigatorType == null)
+                return null;
+
+            // UnityEngine.Object == null covers a destroyed instance.
+            if (_navigator != null && _navigator)
+                return _navigator;
+
+            try
+            {
+                _navigator = UnityEngine.Object.FindObjectOfType(_navigatorType) as Component;
+            }
+            catch (Exception)
+            {
+                _navigator = null;
+            }
+
+            return _navigator;
         }
 
         private static void LogOnce(Exception e)
