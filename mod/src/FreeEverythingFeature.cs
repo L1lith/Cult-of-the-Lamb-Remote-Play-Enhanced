@@ -36,6 +36,7 @@ namespace RemotePlayEnhanced
         private static bool _applied;
         private static bool _baseline;
         private static int _patched;
+        private static bool _affordPatched;
 
         internal static void Install()
         {
@@ -82,6 +83,31 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                // The single choke point for every price in the game: buildings,
+                // upgrades, crown abilities and shops all end up asking an ItemCost
+                // whether it can be afforded, and the tooltip colour comes from the
+                // same call.
+                Type itemCost = AccessTools.TypeByName("ItemCost");
+                MethodInfo canAfford = itemCost == null
+                    ? null
+                    : AccessTools.Method(itemCost, "CanAfford");
+                if (canAfford != null)
+                {
+                    try
+                    {
+                        _harmony.Patch(
+                            canAfford,
+                            prefix: new HarmonyMethod(Resolve("AffordPrefix")));
+                        _affordPatched = true;
+                    }
+                    catch (Exception e)
+                    {
+                        Plugin.Log.LogWarning(
+                            "FreeEverything: could not patch ItemCost.CanAfford: "
+                            + e.GetType().Name + ": " + e.Message);
+                    }
+                }
+
                 if (_patched == 0)
                 {
                     Reason = "Inventory.ChangeItemQuantity not found";
@@ -90,9 +116,8 @@ namespace RemotePlayEnhanced
                 }
 
                 Active = true;
-                Reason = _buildingsFreeField != null
-                    ? "all build, upgrade and shop costs are free"
-                    : "spending is free; affordability checks were not found";
+                Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
+                    + (_buildingsFreeField != null ? " and marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
             catch (Exception e)
@@ -118,9 +143,22 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
+        /// Every cost check in the game runs through an ItemCost, so answering
+        /// "yes" here covers buildings, upgrades, crown abilities and shop stock
+        /// in one place -- and the red "cannot afford" tooltip goes with it.
+        /// </summary>
+        private static bool AffordPrefix(ref bool __result)
+        {
+            if (!Enabled())
+                return true;
+
+            __result = true;
+            return false;
+        }
+
+        /// <summary>
         /// Drops the quantity from every negative inventory change, which is how
-        /// the game pays for anything. Item types, flags and booleans are left
-        /// alone: only boxed ints are touched.
+        /// the game pays for anything.
         /// </summary>
         private static void SpendPrefix(object[] __args)
         {

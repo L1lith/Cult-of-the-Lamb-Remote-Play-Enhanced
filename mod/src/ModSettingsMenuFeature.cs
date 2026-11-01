@@ -87,6 +87,9 @@ namespace RemotePlayEnhanced
         private static Type _mmSelectableType;
         private static MethodInfo _changeSelection;
         private static Component _navigator;
+        private static Type _playerFarmingType;
+        private static PropertyInfo _playerFarmingInstance;
+        private static object _localPlayer;
         private static int _lastSelected;
         private static PropertyInfo _currentSelectedProperty;
         private static GameObject _panel;
@@ -149,6 +152,10 @@ namespace RemotePlayEnhanced
                 // its rows to the navigator instead of only telling the EventSystem.
                 _navigatorType = FindType("src.UINavigator.UINavigatorNew");
                 _mmSelectableType = FindType("src.UINavigator.IMMSelectable");
+                _playerFarmingType = FindType("PlayerFarming");
+                _playerFarmingInstance = _playerFarmingType == null
+                    ? null
+                    : FindProperty(_playerFarmingType, "Instance");
                 _changeSelection = _navigatorType == null
                     ? null
                     : FindMethod(_navigatorType, "ChangeSelection");
@@ -726,6 +733,24 @@ namespace RemotePlayEnhanced
                 RefreshLabels();
             });
 
+            // The menu's navigator only feeds input to a selectable that knows
+            // which player owns it; a clone has no player, which is why the pad
+            // did nothing while the mouse worked.
+            if (_mmSelectableType != null)
+            {
+                try
+                {
+                    Component mm = go.GetComponent(_mmSelectableType);
+                    object player = LocalPlayer();
+                    if (mm != null && player != null)
+                        SetMember(mm, "playerFarming", player);
+                }
+                catch (Exception)
+                {
+                    // Controller input stays with the vanilla rows.
+                }
+            }
+
             return go;
         }
 
@@ -1241,6 +1266,25 @@ namespace RemotePlayEnhanced
             {
                 return false;
             }
+        }
+
+        private static object LocalPlayer()
+        {
+            if (_localPlayer is Component existing && existing)
+                return _localPlayer;
+
+            try
+            {
+                _localPlayer = _playerFarmingInstance == null
+                    ? null
+                    : _playerFarmingInstance.GetValue(null, null);
+            }
+            catch (Exception)
+            {
+                _localPlayer = null;
+            }
+
+            return _localPlayer;
         }
 
         private static Component Navigator()
