@@ -49,6 +49,15 @@ export const SCHEMA = [
     help: 'Collect tithes from every follower in range at once.',
   },
   {
+    section: 'Features',
+    key: 'CoopLandPurchase',
+    path: ['features', 'coopLandPurchase'],
+    type: 'bool',
+    default: true,
+    label: 'Co-op land purchases',
+    help: 'Buying land only locks the buyer; the reveal stays full screen and everyone else keeps playing.',
+  },
+  {
     section: 'Camera',
     key: 'MergeDistance',
     path: ['camera', 'mergeDistance'],
@@ -178,6 +187,7 @@ export const FEATURE_LABELS = {
   'split-camera-guard': 'Split camera guard',
   'split-area-culling': 'Load visible split areas',
   'bulk-tithes': 'Bulk tithes',
+  'coop-land-purchase': 'Co-op land purchases',
 };
 
 export const VALID_STATES = ['active', 'degraded', 'unavailable'];

@@ -112,6 +112,7 @@ namespace RemotePlayEnhanced
             SplitScreenFeature.Install(CotlmpPresent);
             DialogueNoFreezeFeature.Install(CotlmpPresent);
             BulkTitheFeature.Install(CotlmpPresent);
+            LandPurchaseFeature.Install(CotlmpPresent);
             FollowerInteractionUiFeature.Install();
             CameraGuardFeature.Install();
             CullingFeature.Install();
@@ -167,6 +168,7 @@ namespace RemotePlayEnhanced
                     FourPlayerFeature.Tick();
 
                 DialogueNoFreezeFeature.Tick(Settings);
+                LandPurchaseFeature.Tick();
 
                 if (Settings.EnableBulkTithes.Value && Settings.BulkTitheKey.Value.IsDown())
                     BulkTitheFeature.Activate(Settings);
@@ -214,6 +216,7 @@ namespace RemotePlayEnhanced
             SplitScreenFeature.Shutdown();
             DialogueNoFreezeFeature.Shutdown();
             BulkTitheFeature.Shutdown();
+            LandPurchaseFeature.Shutdown();
         }
 
         private static string ResolveModDirectory()
@@ -367,7 +370,15 @@ namespace RemotePlayEnhanced
                         : (BulkTitheFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable),
                     !Settings.EnableBulkTithes.Value
                         ? "disabled in config"
-                        : (BulkTitheFeature.Reason ?? "tithe members unavailable"))
+                        : (BulkTitheFeature.Reason ?? "tithe members unavailable")),
+                new FeatureStatus(
+                    LandPurchaseFeature.Id,
+                    !Settings.EnableCoopLandPurchase.Value
+                        ? FeatureStatus.Unavailable
+                        : (LandPurchaseFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable),
+                    !Settings.EnableCoopLandPurchase.Value
+                        ? "disabled in config"
+                        : (LandPurchaseFeature.Reason ?? "land purchase patches unavailable"))
             };
         }
 

@@ -12,6 +12,7 @@ pub struct ModConfig {
     pub dynamic_split_screen: bool,
     pub dialogue_no_freeze: bool,
     pub bulk_tithes: bool,
+    pub coop_land_purchase: bool,
     pub merge_distance: f64,
     pub split_distance: f64,
     pub transition_ms: i32,
@@ -31,6 +32,7 @@ impl Default for ModConfig {
             dynamic_split_screen: true,
             dialogue_no_freeze: true,
             bulk_tithes: true,
+            coop_land_purchase: true,
             merge_distance: 8.0,
             split_distance: 10.0,
             transition_ms: 250,
@@ -83,6 +85,9 @@ impl ModConfig {
                 }
                 ("Features", "BulkTithes") => {
                     config.bulk_tithes = parse_bool(value, config.bulk_tithes);
+                }
+                ("Features", "CoopLandPurchase") => {
+                    config.coop_land_purchase = parse_bool(value, config.coop_land_purchase);
                 }
                 ("Camera", "MergeDistance") => {
                     if let Ok(parsed) = value.parse() {
@@ -152,6 +157,7 @@ impl ModConfig {
              DynamicSplitScreen = {}\n\
              DialogueNoFreeze = {}\n\
              BulkTithes = {}\n\
+             CoopLandPurchase = {}\n\
              \n\
              [Camera]\n\
              MergeDistance = {}\n\
@@ -172,6 +178,7 @@ impl ModConfig {
             self.dynamic_split_screen,
             self.dialogue_no_freeze,
             self.bulk_tithes,
+            self.coop_land_purchase,
             self.merge_distance,
             self.split_distance,
             self.transition_ms,
@@ -287,8 +294,9 @@ mod tests {
         for needle in [
             "[Features]",
             "BulkTithes = true",
+            "CoopLandPurchase = true",
             "[Camera]",
-            "SplitDistance = 18",
+            "SplitDistance = 10",
             "[Dialogue]",
             "ExitRadius = 6",
             "[Tithes]",
@@ -320,6 +328,9 @@ mod tests {
             PlayerCount = 3
             Mystery = 42
 
+            [Features]
+            CoopLandPurchase = false
+
             [Camera]
             MergeDistance = 10.5
             SplitDistance = not-a-number
@@ -330,7 +341,8 @@ mod tests {
 
         let config = ModConfig::parse(text);
         assert_eq!(config.merge_distance, 10.5);
-        assert_eq!(config.split_distance, 18.0);
+        assert_eq!(config.split_distance, 10.0);
+        assert!(!config.coop_land_purchase);
         assert_eq!(config.tithe_key, "F2");
     }
 

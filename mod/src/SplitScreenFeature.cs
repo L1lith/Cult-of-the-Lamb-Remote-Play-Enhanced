@@ -28,6 +28,14 @@ namespace RemotePlayEnhanced
 
         internal static bool Active { get; private set; }
         internal static bool IsSplitActive { get { return _splitActive; } }
+
+        /// <summary>
+        /// Set while a scripted sequence wants the whole screen and a camera the
+        /// game itself drives (the land unlock). Holding the merge stops the
+        /// director from re-splitting mid-cinematic, and Merge() tears down any
+        /// live clones so they cannot follow the other players into it.
+        /// </summary>
+        internal static bool CinematicHold { get; set; }
         internal static bool IsGameMenu
         {
             get
@@ -73,6 +81,7 @@ namespace RemotePlayEnhanced
         private static int _lastBossCheck;
         private static bool _bossArea;
         private static bool _bossLogged;
+        private static bool _cinematicLogged;
 
         private static readonly List<SplitScreenMath.Vec2> Positions = new List<SplitScreenMath.Vec2>(4);
         private static readonly List<int> PositionPlayers = new List<int>(4);
@@ -208,6 +217,22 @@ namespace RemotePlayEnhanced
             {
                 _bossLogged = false;
                 Plugin.Log.LogInfo("SplitScreen: left boss area; split enabled.");
+            }
+
+            if (CinematicHold)
+            {
+                if (!_cinematicLogged)
+                {
+                    _cinematicLogged = true;
+                    Plugin.Log.LogInfo("SplitScreen: cinematic hold; staying merged.");
+                }
+                Merge();
+                return;
+            }
+            if (_cinematicLogged)
+            {
+                _cinematicLogged = false;
+                Plugin.Log.LogInfo("SplitScreen: cinematic hold released; split enabled.");
             }
 
             if (Positions.Count < 2)

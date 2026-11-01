@@ -233,13 +233,15 @@ default) so the change is not jarring. HUD stays as a single overlay for v1.
 
 ## 7. Dialogue behaviour
 
-Vanilla freezes through two handlers that receive the same
-`shouldPlayerBeInactive` argument:
+Vanilla freezes through two handlers:
 
-- `GameManager.OnConversationNew(bool, bool, bool, PlayerFarming)` calls
+- `GameManager.OnConversationNew(bool SetPlayerInactive, bool SnapLetterBox,
+  bool showLetterBox, PlayerFarming)` stores the flag and calls
   `PlayerFarming.SetInactive()` on every player.
-- `CoopManager.OnConversationNew(bool, bool, bool, PlayerFarming)` calls
-  `SetStateForAllPlayers(Inactive, ...)`.
+- `CoopManager.OnConversationNew(bool)` calls
+  `SetStateForAllPlayers(Inactive, ...)`. In this build that method has a single
+  `bool` argument and is only invoked from `CoopManager.OnEnable/OnDisable`;
+  the constructor signature the earlier notes assumed does not exist.
 
 Harmony prefixes clear that first argument for ordinary conversations. The
 matching `OnConversationEnd` / `ResetMainPlayerOnConversationEnd` handlers get
@@ -281,6 +283,54 @@ The mod does not go through the interaction menu or the
 - **No double-pay:** `PaidTithes` is set only after the inventory call
   succeeds, and it resets daily through the game's own `FollowerBrain.OnNewDay`.
 - **Cooldown:** configurable, default 2 s, with tick-count wrap handling.
+
+## 8.1 Land purchases
+
+Buying land is not a menu. `Interaction_PurchaseLand` plays a scripted reveal,
+and every part of it was written for one player:
+
+1. `OnInteract(StateMachine)` → base `Interaction.OnInteract` (which calls
+   `PlayerFarming.SetMainPlayer`, so the buyer becomes `PlayerFarming.Instance`),
+   then `state.CURRENT_STATE = 49`, `Interactable = false`, and
+   `StartCoroutine(GiveResources())`. The unaffordable branch only shakes the
+   indicator, so state 49 is the reliable "the purchase is real" marker.
+2. `GiveResources` → `GameManager.OnConversationNew(1, 1, null)` **freezes every
+   player**, spawns one pickup per resource (0.15 s each), then starts
+   `UnlockSequenceIE`.
+3. `UnlockSequenceIE` plays the first-purchase conversation, moves the camera to
+   `cameraTarget` at zoom 15, shakes it, walks the worker followers in, plays
+   `MMTransition` (a full-screen fade), calls `UpdateLandRegion` (which rebuilds
+   the placement flood fill via `DLCLandController.Instance`), teleports every
+   player onto the plot, plays the built conversation, charges the resources,
+   increments `DataManager.LandPurchased`, gives the land skin from `landIndex 2`
+   on, and finally `Destroy`s the interaction object.
+
+Consequences in co-op, and what the mod does about them:
+
+- **Freeze.** `OnConversationNew`'s first flag is the "everyone inactive"
+  switch. A `Priority.First` prefix clears it while a purchase runs and calls
+  `SetInactive()` on the buyer instead, so the other players keep playing. Only
+  non-letterboxed starts are touched, so a real cinematic another player starts
+  during the reveal keeps its vanilla lock.
+  `SetStateForAllPlayers(13)` is blocked for the duration too, because the
+  co-op manager reaches for it on (dis)connect.
+- **Mis-split.** The conversation has no letterbox and no `SetZoom` entry, so
+  the split director does not classify it as scripted and would keep the panes
+  alive while the game drives only `Camera.main`. `SplitScreenFeature` exposes
+  `CinematicHold`; the director merges (and tears down clones) for the whole
+  sequence, then resumes on its own.
+- **Rival purchases.** A running sequence owns the camera, the fade and a global
+  teleport, so a second `OnInteract` is refused while one is in flight.
+- **Stuck players.** The sequence ends when the coroutine's `MoveNext` returns
+  false (the nested type is found by its `<UnlockSequenceIE>` prefix, not by the
+  compiler's numeric suffix). Three seconds later, if any player is still in
+  state 13 or 49 and no conversation is playing, the mod calls
+  `SetStateForAllPlayers(0, false, null)` — the same call
+  `GameManager.OnConversationEnd` makes — and logs it. A 60 s watchdog also
+  releases the flags if the coroutine never finishes.
+
+Toggle: `[Features] CoopLandPurchase`, default on, exposed as "Co-op land
+purchases" in the app and as `coop-land-purchase` in `capabilities.json`.
 
 ## 9. Version tolerance
 
@@ -387,7 +437,8 @@ re-derive it.
 | `CameraFollowTarget.Awake` assigns `Instance` unconditionally | A second follower component would hijack the singleton; drive cameras directly instead |
 | `CameraFollowTarget.ForceSnapTo` and `IN_CONVERSATION` exist | Smooth hand-off on merge; force merged during dialogue/cutscenes |
 | `GameManager.InMenu` is a static bool | Merge while menus are open |
-| `GameManager.OnConversationNew` / `CoopManager.OnConversationNew` both receive `shouldPlayerBeInactive` | One prefix per handler removes the freeze |
+| `GameManager.OnConversationNew(bool SetPlayerInactive, bool SnapLetterBox, bool showLetterBox, PlayerFarming)` is the whole freeze: clearing the first flag skips the `SetInactive` loop | One prefix per conversation start removes the freeze without touching the camera or letterbox work |
+| `CoopManager.OnConversationNew` takes a single `bool` and is only called from `OnEnable/OnDisable` | The co-op freeze guard belongs on `PlayerFarming.SetStateForAllPlayers`, not on this handler |
 | `PlayerFarming.SetInactive` is only called by `OnConversationNew` (and a reward screen) | Conversation freeze has a single controllable entry point |
 | `ConversationEntry.SetZoom` and `LetterBox.IsPlaying` mark cinematic conversations | Scripted/mandatory dialogues can keep their lock |
 | `MMConversation.Close(bool, Action, bool)` is the graceful close path | Walk-away auto-exit uses the game's own close |
@@ -414,3 +465,7 @@ re-derive it.
 14. ✅ Local follower interaction UI: `MMConversation` dialogue, the command
     wheel and the follower summary float by the interacting player, follow their
     split-screen viewport and no longer pause the other players.
+15. ✅ Co-op-safe land purchases: the unlock keeps its cinematic, but only the
+    buyer is set inactive, the split view holds merged for the reveal, a rival
+    purchase is refused, and a watchdog releases anyone left in an interaction
+    state. Validate in-game on the next play session.

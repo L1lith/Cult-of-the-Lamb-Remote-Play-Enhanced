@@ -168,6 +168,32 @@ conversations and letterboxed cutscenes are ignored.
 
 `BulkTitheRules.cs` holds the radius and cooldown policy and is unit-tested.
 
+### Co-op land purchases
+
+Buying land plays a fixed reveal: `Interaction_PurchaseLand` sets the buyer's
+state, `GiveResources` calls `GameManager.OnConversationNew(1, 1, null)` — which
+sets **every** player inactive — and `UnlockSequenceIE` moves the camera to the
+plot, fades to black, teleports every player onto it and plays the built
+conversation before charging the resources.
+
+The mod keeps the cinematic and scopes the freeze:
+
+- a `Priority.First` prefix on `OnConversationNew` clears the
+  `SetPlayerInactive` flag and calls `SetInactive()` on the buyer only (skipped
+  for letterboxed starts, so another player's cinematic keeps its lock);
+- `SetStateForAllPlayers(13)` is blocked while the purchase runs;
+- `SplitScreenFeature.CinematicHold` makes the director merge for the reveal, so
+  the game camera owns the whole screen instead of one pane;
+- a second purchase is refused while one is in flight;
+- the sequence ends when the unlock coroutine's `MoveNext` returns false. Three
+  seconds later, if a player is still in state 13 or 49 and no conversation is
+  playing, the mod calls `SetStateForAllPlayers(0, false, null)` and logs it. A
+  60 s watchdog covers a coroutine that never finishes.
+
+The nested coroutine type is found by its `<UnlockSequenceIE>` prefix rather than
+the compiler's numeric suffix, and state 49 is the "purchase is real" marker; if
+either convention changes, the feature reports `unavailable` and does nothing.
+
 ### Standalone loader
 
 `Bootstrap.dll` implements both Doorstop entry points:
@@ -219,6 +245,7 @@ Written to `RemotePlayEnhanced/config.cfg`, and settable by the Tauri app:
 | Features | `DynamicSplitScreen` | split/merge by player spread |
 | Features | `DialogueNoFreeze` | movement during conversations |
 | Features | `BulkTithes` | collect every follower in range |
+| Features | `CoopLandPurchase` | co-op-safe land unlock (default on) |
 | Camera | `MergeDistance` / `SplitDistance` | hysteresis thresholds |
 | Camera | `TransitionMs` | viewport blend time (default 250) |
 | Camera | `StateDwellMs` | minimum time between split layouts (default 500) |
