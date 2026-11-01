@@ -382,15 +382,17 @@ Instead the pause menu grows one entry:
   (a `UnityEngine.UI.Button`) whose label is `TMPro.TMP_Text`. The mod clones
   that GameObject, renames it, inserts it at the next sibling index — directly
   below Settings — clears the clone's click listeners and wires its own.
-- Opening it clones the button **column** into the column's *parent* (never into
-  the column itself -- the column is hidden while the page is up, and a child
-  clone goes with it; that mistake made the page look empty) and then reuses the
-  cloned buttons in place: every row is one of the vanilla buttons with a new label and a new
-  click handler, never a fresh instantiation. Spacing, size, font, sounds and
-  navigation therefore stay exactly as the prefab built them, and surplus rows
-  are simply left inactive. An earlier version instantiated rows from one button
-  template and produced an empty page, because a template lifted out of the
-  layout group carried no usable size or position.
+- Opening it borrows the pause menu's **own buttons**: used ones are relabelled in
+  place, unused ones are hidden, and `Button.Press` is intercepted so their vanilla
+  `onClick` is skipped while the page is up. Closing restores every label and
+  visibility, and the handlers were never touched, so the menu comes back intact.
+  Layout, highlight animation and navigation are therefore the menu's own rather
+  than an approximation.
+- Two earlier attempts are worth remembering: instantiating rows from one cloned
+  template produced an empty page (a template lifted out of the layout group
+  carries no usable size or position), and cloning the column then rewriting
+  navigation put the highlight between two rows and left the cursor unable to
+  move. Borrowing the real buttons removes the whole problem.
 - Rows: a tab row that cycles on confirm, up to six option rows, and Back. If the
   menu runs out of buttons the tab is truncated and the log says so; if the page
   ends up with no rows at all it closes itself and restores the vanilla menu.

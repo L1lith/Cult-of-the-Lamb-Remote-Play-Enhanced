@@ -32,7 +32,6 @@ namespace RemotePlayEnhanced
         internal static string Reason { get; private set; }
 
         private const string ButtonName = "RPE_ModSettingsButton";
-        private const string PanelName = "RPE_ModSettingsPanel";
         private const int LabelEnforceMs = 250;
 
         private static readonly string[] TabNames =
@@ -59,6 +58,7 @@ namespace RemotePlayEnhanced
             internal GameObject GameObject;
             internal Component Text;
             internal Func<string> Label;
+            internal Action Run;
         }
 
         private static Harmony _harmony;
@@ -70,26 +70,18 @@ namespace RemotePlayEnhanced
         private static Component _injectedText;
         private static string _injectedLabel;
         private static Component _settingsButton;
-        private static GameObject _panel;
-        private static GameObject _vanillaColumn;
         private static readonly List<GameObject> RowButtons = new List<GameObject>(16);
+        private static readonly List<string> OriginalTexts = new List<string>(16);
         private static int _rowCursor;
 
         private static bool _loggedFailure;
         private static bool _loggedNoRows;
         private static bool _loggedPage;
-        private static bool _loggedNavigation;
-        private static PropertyInfo _interactableProperty;
-        private static FieldInfo _navModeField;
-        private static readonly List<KeyValuePair<Component, bool>> DisabledSelectables =
-            new List<KeyValuePair<Component, bool>>(24);
         private static readonly List<Row> Rows = new List<Row>(14);
 
         private static FieldInfo _settingsButtonField;
         private static Type _buttonType;
         private static PropertyInfo _onClickProperty;
-        private static Type _selectableType;
-        private static PropertyInfo _navigationProperty;
         private static Type _tmpTextType;
         private static PropertyInfo _tmpTextProperty;
         private static PropertyInfo _eventSystemCurrent;
@@ -124,16 +116,13 @@ namespace RemotePlayEnhanced
                 }
 
                 _buttonType = AccessTools.TypeByName("UnityEngine.UI.Button");
-                _selectableType = AccessTools.TypeByName("UnityEngine.UI.Selectable");
-                if (_buttonType == null || _selectableType == null)
+                if (_buttonType == null)
                 {
                     Reason = "UnityEngine.UI not found";
                     return;
                 }
 
                 _onClickProperty = AccessTools.Property(_buttonType, "onClick");
-                _navigationProperty = AccessTools.Property(_selectableType, "navigation");
-                _interactableProperty = AccessTools.Property(_selectableType, "interactable");
 
                 _tmpTextType = AccessTools.TypeByName("TMPro.TMP_Text");
                 if (_tmpTextType != null)
@@ -169,6 +158,20 @@ namespace RemotePlayEnhanced
                 _harmony.Patch(
                     onCancel,
                     prefix: new HarmonyMethod(Resolve("OnCancelPrefix")));
+
+                // The page reuses the pause menu's own buttons, so their vanilla
+                // onClick handlers have to be skipped while it is up. Press() is the
+                // one funnel both pointer clicks and submit go through.
+                Type pressType = AccessTools.TypeByName("UnityEngine.UI.Button");
+                MethodInfo press = pressType == null
+                    ? null
+                    : AccessTools.Method(pressType, "Press");
+                if (press != null)
+                {
+                    _harmony.Patch(
+                        press,
+                        prefix: new HarmonyMethod(Resolve("PressPrefix")));
+                }
 
                 Type menuBase = AccessTools.TypeByName("Lamb.UI.UIMenuBase");
                 MethodInfo hide = menuBase == null ? null : AccessTools.Method(menuBase, "Hide");
@@ -223,9 +226,47 @@ namespace RemotePlayEnhanced
             return false;
         }
 
+        /// <summary>
+        /// The page borrows the pause menu's real buttons, so their own onClick
+        /// handlers have to be skipped while it is up. Press() is the funnel both
+        /// pointer clicks and gamepad/keyboard submit go through: a button that
+        /// belongs to the page runs the row action instead, and anything else is
+        /// swallowed so no vanilla action can fire behind the page.
+        /// </summary>
+        private static bool PressPrefix(object __instance)
+        {
+            if (!Active || !_open)
+                return true;
+
+            Component button = __instance as Component;
+            if (button == null)
+                return true;
+
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                if (Rows[i].GameObject != button.gameObject)
+                    continue;
+
+                try
+                {
+                    if (Rows[i].Run != null)
+                        Rows[i].Run();
+                    RefreshLabels();
+                }
+                catch (Exception e)
+                {
+                    LogOnce(e);
+                }
+
+                return false;
+            }
+
+            return false;
+        }
+
         private static void HidePostfix()
         {
-            if (_open || _panel != null)
+            if (_open)
                 ResetState();
         }
 
@@ -287,42 +328,14 @@ namespace RemotePlayEnhanced
                     return;
 
                 Transform column = _settingsButton.transform.parent;
-                if (column == null)
-                    return;
-
-                // The clone must be a *sibling* of the vanilla column, not a child:
-                // the column is hidden while the page is up, and a child would go
-                // with it. That mistake is what made the page look empty.
-                Transform holder = column.parent;
-                if (holder == null)
+                if (column == null || !CollectRows(column.gameObject))
                 {
-                    Plugin.Log.LogWarning(
-                        "InGameSettings: the settings column has no parent to host the page.");
-                    return;
-                }
-
-                _vanillaColumn = column.gameObject;
-
-                GameObject panel = UnityEngine.Object.Instantiate(_vanillaColumn, holder, false);
-                panel.name = PanelName;
-                panel.transform.SetSiblingIndex(column.GetSiblingIndex() + 1);
-
-                _panel = panel;
-                CollectRows(panel);
-
-                if (RowButtons.Count == 0)
-                {
-                    // Nothing to label; leave the vanilla menu alone.
-                    UnityEngine.Object.Destroy(panel);
                     ResetState();
                     return;
                 }
 
                 _open = true;
                 _tab = 0;
-                _vanillaColumn.SetActive(false);
-
-                DisableOtherSelectables();
                 BuildPage();
             }
             catch (Exception e)
@@ -338,18 +351,7 @@ namespace RemotePlayEnhanced
                 return;
 
             _open = false;
-            HideRows();
-            RestoreSelectables();
-
-            if (_panel != null)
-                UnityEngine.Object.Destroy(_panel);
-            _panel = null;
-            RowButtons.Clear();
-            _rowCursor = 0;
-
-            if (_vanillaColumn != null)
-                _vanillaColumn.SetActive(true);
-            _vanillaColumn = null;
+            RestoreRows();
 
             Select(_settingsButton == null ? null : _settingsButton.gameObject);
         }
@@ -357,23 +359,12 @@ namespace RemotePlayEnhanced
         private static void ResetState()
         {
             _open = false;
-            HideRows();
-            RestoreSelectables();
-
-            if (_panel != null)
-                UnityEngine.Object.Destroy(_panel);
-            _panel = null;
-            RowButtons.Clear();
-            _rowCursor = 0;
-
-            if (_vanillaColumn != null)
-                _vanillaColumn.SetActive(true);
-            _vanillaColumn = null;
+            RestoreRows();
         }
 
         private static void BuildPage()
         {
-            if (_panel == null || RowButtons.Count == 0)
+            if (RowButtons.Count == 0)
                 return;
 
             HideRows();
@@ -419,7 +410,6 @@ namespace RemotePlayEnhanced
                     + " cloned rows; showing " + Rows.Count + ".");
             }
 
-            ChainRows();
             Select(Rows[0].GameObject);
         }
 
@@ -552,9 +542,6 @@ namespace RemotePlayEnhanced
 
         private static void AddRow(Func<string> label, Action action)
         {
-            if (_panel == null)
-                return;
-
             if (_rowCursor >= RowButtons.Count)
             {
                 if (!_loggedNoRows)
@@ -562,7 +549,7 @@ namespace RemotePlayEnhanced
                     _loggedNoRows = true;
                     Plugin.Log.LogWarning(
                         "InGameSettings: this pause menu has only " + RowButtons.Count
-                        + " rows; the tab is truncated.");
+                        + " buttons; the tab is truncated.");
                 }
                 return;
             }
@@ -575,159 +562,20 @@ namespace RemotePlayEnhanced
 
             Component text = FindText(row);
             SetText(text, label());
-            MakeAutomatic(row);
-            Wire(row, () =>
-            {
-                action();
-                RefreshLabels();
-            });
 
             Rows.Add(new Row
             {
                 GameObject = row,
                 Text = text,
                 Label = label,
+                Run = action,
             });
         }
 
         /// <summary>
-        /// Reset the page: every cloned button goes inactive, then AddRow hands
-        /// them out again from the top. The buttons themselves are never cloned
-        /// or destroyed, so their layout, size and navigation stay exactly as the
-        /// vanilla pause menu built them.
+        /// Reset the page to a clean slate: hide every button so AddRow can hand
+        /// them out from the top.
         /// </summary>
-        /// <summary>
-        /// The page is a vertical list, so every row asks Unity for vertical
-        /// navigation instead of the hand-built neighbour links the first attempt
-        /// used (those left the list with no reachable target at all). Vertical
-        /// mode ignores the pause menu's own left/right links -- the ones that led
-        /// to the Discord column -- and because every other selectable in the menu
-        /// is switched off while the page is up, the only candidates up and down
-        /// are the rows themselves.
-        /// </summary>
-        private static void ChainRows()
-        {
-            if (_navigationProperty == null || _selectableType == null || Rows.Count == 0)
-                return;
-
-            if (_navModeField == null)
-            {
-                _navModeField = _navigationProperty.PropertyType.GetField("mode");
-                if (_navModeField == null)
-                    return;
-            }
-
-            int applied = 0;
-            for (int i = 0; i < Rows.Count; i++)
-            {
-                Component selectable = SelectableAt(i);
-                if (selectable == null)
-                    continue;
-
-                try
-                {
-                    object nav = _navigationProperty.GetValue(selectable, null);
-                    _navModeField.SetValue(
-                        nav, Enum.ToObject(_navModeField.FieldType, 2)); // Vertical
-                    _navigationProperty.SetValue(selectable, nav, null);
-                    applied++;
-                }
-                catch (Exception e)
-                {
-                    LogOnce(e);
-                }
-            }
-
-            if (!_loggedNavigation)
-            {
-                _loggedNavigation = true;
-                Plugin.Log.LogInfo(
-                    "InGameSettings: vertical navigation on " + applied
-                    + " rows; " + DisabledSelectables.Count
-                    + " other selectables disabled.");
-            }
-        }
-
-        private static Component SelectableAt(int index)
-        {
-            if (index < 0 || index >= Rows.Count)
-                return null;
-
-            GameObject row = Rows[index].GameObject;
-            return row == null ? null : row.GetComponent(_selectableType);
-        }
-
-        /// <summary>
-        /// Nothing outside the page stays clickable or reachable while it is up:
-        /// the pause menu's other buttons (Discord, the social column) are
-        /// switched off and their state is restored on close.
-        /// </summary>
-        private static void DisableOtherSelectables()
-        {
-            if (_selectableType == null || _interactableProperty == null || _panel == null)
-                return;
-
-            if (DisabledSelectables.Count > 0)
-                return;
-
-            try
-            {
-                Component canvas = _panel.GetComponentInParent(typeof(Canvas));
-                Transform root = canvas == null
-                    ? _panel.transform.parent
-                    : canvas.transform;
-                if (root == null)
-                    return;
-
-                Component[] all = root.GetComponentsInChildren(_selectableType, true);
-                for (int i = 0; i < all.Length; i++)
-                {
-                    Component selectable = all[i];
-                    if (selectable == null || selectable.transform.IsChildOf(_panel.transform))
-                        continue;
-
-                    bool interactable = _interactableProperty.GetValue(selectable, null) is bool on
-                                        && on;
-                    DisabledSelectables.Add(
-                        new KeyValuePair<Component, bool>(selectable, interactable));
-                    if (interactable)
-                        _interactableProperty.SetValue(selectable, false, null);
-                }
-            }
-            catch (Exception e)
-            {
-                LogOnce(e);
-            }
-        }
-
-        private static void RestoreSelectables()
-        {
-            if (_interactableProperty == null)
-            {
-                DisabledSelectables.Clear();
-                return;
-            }
-
-            for (int i = 0; i < DisabledSelectables.Count; i++)
-            {
-                Component selectable = DisabledSelectables[i].Key;
-                if (selectable == null)
-                    continue;
-
-                try
-                {
-                    _interactableProperty.SetValue(
-                        selectable, DisabledSelectables[i].Value, null);
-                }
-                catch (Exception)
-                {
-                    // The menu may be shutting down; nothing to restore.
-                }
-            }
-
-            DisabledSelectables.Clear();
-        }
-
         private static void HideRows()
         {
             Rows.Clear();
@@ -741,29 +589,67 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// The pause menu's own buttons, in sibling order. A button can sit
-        /// directly under the column or inside a wrapper; both are used.
+        /// The pause menu's own buttons in sibling order, with their labels kept so
+        /// the menu can be handed back exactly as it was. Using the real buttons is
+        /// what gives the page the menu's layout, highlight animation and
+        /// navigation -- there is no clone to mis-position and no cursor to trap.
         /// </summary>
-        private static void CollectRows(GameObject panel)
+        private static bool CollectRows(GameObject column)
         {
+            Rows.Clear();
             RowButtons.Clear();
+            OriginalTexts.Clear();
+            _rowCursor = 0;
 
             if (_buttonType == null)
-                return;
+                return false;
 
-            for (int i = 0; i < panel.transform.childCount; i++)
+            Component[] buttons = column.GetComponentsInChildren(_buttonType, true);
+            for (int i = 0; i < buttons.Length; i++)
             {
-                GameObject child = panel.transform.GetChild(i).gameObject;
-                if (child.GetComponent(_buttonType) != null)
-                {
-                    RowButtons.Add(child);
+                Component button = buttons[i];
+                if (button == null)
                     continue;
-                }
 
-                Component inner = child.GetComponentInChildren(_buttonType, true);
-                if (inner != null)
-                    RowButtons.Add(inner.gameObject);
+                RowButtons.Add(button.gameObject);
+                OriginalTexts.Add(ReadText(FindText(button.gameObject)));
             }
+
+            if (RowButtons.Count < 3)
+            {
+                Plugin.Log.LogWarning(
+                    "InGameSettings: only " + RowButtons.Count
+                    + " buttons in the pause menu; the page needs at least 3.");
+                RowButtons.Clear();
+                OriginalTexts.Clear();
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Put the pause menu back: every button visible again with its own label.
+        /// Nothing else about them is ever touched, so the vanilla handlers still
+        /// work and no page state survives.
+        /// </summary>
+        private static void RestoreRows()
+        {
+            for (int i = 0; i < RowButtons.Count; i++)
+            {
+                GameObject row = RowButtons[i];
+                if (row == null)
+                    continue;
+
+                if (i < OriginalTexts.Count)
+                    SetText(FindText(row), OriginalTexts[i]);
+                row.SetActive(true);
+            }
+
+            Rows.Clear();
+            RowButtons.Clear();
+            OriginalTexts.Clear();
+            _rowCursor = 0;
         }
 
         private static void RefreshLabels()
@@ -835,38 +721,6 @@ namespace RemotePlayEnhanced
             onClick.AddListener(action);
         }
 
-        /// <summary>
-        /// Cloned rows keep their serialised navigation links, which point at the
-        /// vanilla column. Automatic navigation keeps the d-pad inside our page.
-        /// </summary>
-        private static void MakeAutomatic(GameObject go)
-        {
-            if (go == null || _selectableType == null || _navigationProperty == null)
-                return;
-
-            try
-            {
-                Component selectable = go.GetComponent(_selectableType);
-                if (selectable == null)
-                    return;
-
-                Type navigationType = _navigationProperty.PropertyType;
-                object navigation = Activator.CreateInstance(navigationType);
-                FieldInfo mode = navigationType.GetField("mode");
-                if (mode != null)
-                {
-                    mode.SetValue(
-                        navigation,
-                        Enum.Parse(mode.FieldType, "Automatic"));
-                }
-                _navigationProperty.SetValue(selectable, navigation, null);
-            }
-            catch (Exception)
-            {
-                // Navigation stays as cloned; selection still works by mouse.
-            }
-        }
-
         private static Component FindText(GameObject go)
         {
             if (go == null || _tmpTextType == null)
@@ -874,6 +728,21 @@ namespace RemotePlayEnhanced
 
             Component[] texts = go.GetComponentsInChildren(_tmpTextType, true);
             return texts.Length == 0 ? null : texts[0];
+        }
+
+        private static string ReadText(Component text)
+        {
+            if (text == null || _tmpTextProperty == null)
+                return string.Empty;
+
+            try
+            {
+                return _tmpTextProperty.GetValue(text, null) as string ?? string.Empty;
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
         }
 
         private static void SetText(Component text, string value)
