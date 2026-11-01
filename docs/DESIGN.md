@@ -382,8 +382,10 @@ Instead the pause menu grows one entry:
   (a `UnityEngine.UI.Button`) whose label is `TMPro.TMP_Text`. The mod clones
   that GameObject, renames it, inserts it at the next sibling index — directly
   below Settings — clears the clone's click listeners and wires its own.
-- Opening it clones the button **column** and then reuses the cloned buttons in
-  place: every row is one of the vanilla buttons with a new label and a new
+- Opening it clones the button **column** into the column's *parent* (never into
+  the column itself -- the column is hidden while the page is up, and a child
+  clone goes with it; that mistake made the page look empty) and then reuses the
+  cloned buttons in place: every row is one of the vanilla buttons with a new label and a new
   click handler, never a fresh instantiation. Spacing, size, font, sounds and
   navigation therefore stay exactly as the prefab built them, and surplus rows
   are simply left inactive. An earlier version instantiated rows from one button
@@ -438,7 +440,10 @@ the open pause menu.
 - `PlayerFarming.Update` is skipped while it is open, for every player;
 - game time is pinned to 0 while it is open, saving the previous value and
   restoring it as soon as the menu is gone, so followers, production and
-  anything else on scaled time stop too;
+  anything else on scaled time stop too. The pin is applied inside the
+  `Time.timeScale` setter (prefix, `Priority.First`), not only once per frame:
+  setting the property from `Plugin.Update` was overwritten again by game code
+  that runs later in the same frame;
 - the follower-UI `Time.timeScale` prefix refuses to un-pause the world while it
   is open;
 - the mod's own input and timer actions (auto hot-join, the bulk-tithe key) are
@@ -571,6 +576,9 @@ re-derive it.
 | The pause menu sets no `Time.timeScale` itself; gameplay is held by input gating the co-op patches bypass | `PauseMenuState` skips `PlayerFarming.Update` while the live pause menu is active |
 | Skipping `PlayerFarming.Update` alone still let followers and world timers run | `PauseMenuState` also pins `Time.timeScale` to 0 while the menu is up and restores the saved value afterwards |
 | The app carried the only settings UI | Settings moved into the pause-menu page; the app now only installs, launches, reports and uninstalls |
+| The page clone was parented under the column it then hid | Instantiate into the column's parent so the clone is a sibling; a child clone is destroyed visually with its host |
+| Game code writes `Time.timeScale` after the mod's `Update`, so a once-per-frame pin was overwritten | Patch the setter with `Priority.First` and force 0 while the menu is live |
+| An incremental `dotnet build` silently reused a stale assembly after file times drifted | Check that the startup log's build id changed, or build with `-t:Rebuild` |
 
 ## 14. Milestones
 
@@ -598,5 +606,5 @@ re-derive it.
 16. ✅ In-game mod settings: a MOD SETTINGS entry below Settings in the pause
     menu, opening a cloned, four-tab page that writes config.cfg live. It now
     holds every setting, and the installer app's settings screen is gone.
-17. ✅ Pause holds the whole game: game time pinned to 0, player updates skipped
-    and mod hotkeys gated while the escape menu is open.
+17. ✅ Pause holds the whole game: game time pinned to 0 through the setter,
+    player updates skipped and mod hotkeys gated while the escape menu is open.

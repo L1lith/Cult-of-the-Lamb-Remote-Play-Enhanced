@@ -220,14 +220,25 @@ fields it needs are missing.
 ### Local build note
 
 `RemotePlayEnhanced.dll` is deployed by the desktop app from its bundled copy in
-`app/src-tauri/resources/bundle/RemotePlayEnhanced/`. After a local
-`dotnet build`, copy the new DLL there as well as into the game folder, or the
-app's *Install / repair* will put the older bundle back.
+`app/src-tauri/resources/bundle/RemotePlayEnhanced/`. A Release build copies
+itself there automatically; the game folder copy still has to be refreshed, or
+the app's *Install / repair* will put the older bundle back.
+
+Incremental builds can decide nothing changed and leave a stale assembly in
+place. The startup log line carries a build id, so check that it changed:
+
+```
+Remote Play Enhanced 0.4.0 loading from ... (build 319b855d)
+```
+
+`dotnet build mod/RemotePlayEnhanced.csproj -c Release -t:Rebuild` always
+recompiles.
 
 ### Pause menu
 
 While the escape menu is open nothing in the game moves: `PauseMenuState` pins
-`Time.timeScale` to 0 (restoring the previous value afterwards), skips
+`Time.timeScale` to 0 through the property's setter (so any later writer in the
+same frame also becomes 0), restores the previous value afterwards, skips
 `PlayerFarming.Update`, stops the follower-UI patch from forcing time back to 1,
 and gates the mod's own key and timer actions such as bulk tithes and auto
 hot-join. The check reads the live menu object rather than a flag, so a menu

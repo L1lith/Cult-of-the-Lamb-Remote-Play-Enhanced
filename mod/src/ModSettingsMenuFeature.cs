@@ -281,9 +281,20 @@ namespace RemotePlayEnhanced
                 if (column == null)
                     return;
 
+                // The clone must be a *sibling* of the vanilla column, not a child:
+                // the column is hidden while the page is up, and a child would go
+                // with it. That mistake is what made the page look empty.
+                Transform holder = column.parent;
+                if (holder == null)
+                {
+                    Plugin.Log.LogWarning(
+                        "InGameSettings: the settings column has no parent to host the page.");
+                    return;
+                }
+
                 _vanillaColumn = column.gameObject;
 
-                GameObject panel = UnityEngine.Object.Instantiate(_vanillaColumn, column, false);
+                GameObject panel = UnityEngine.Object.Instantiate(_vanillaColumn, holder, false);
                 panel.name = PanelName;
                 panel.transform.SetSiblingIndex(column.GetSiblingIndex() + 1);
 

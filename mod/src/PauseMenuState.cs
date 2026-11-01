@@ -38,6 +38,7 @@ namespace RemotePlayEnhanced
         private static Type _menuType;
         private static bool _timeHeld;
         private static float _savedTimeScale = 1f;
+        private static int _lastHoldLog;
 
         internal static void Install()
         {
@@ -66,6 +67,12 @@ namespace RemotePlayEnhanced
                     return;
                 }
 
+                // Pinning the property is what makes the hold stick: several game
+                // systems write Time.timeScale straight after the mod's Update, so
+                // setting it once per frame was simply overwritten again.
+                MethodInfo setTimeScale = AccessTools.Method(
+                    typeof(Time), "set_timeScale");
+
                 _harmony = new Harmony(Plugin.Guid + ".pause-state");
                 _harmony.Patch(
                     update,
@@ -78,6 +85,12 @@ namespace RemotePlayEnhanced
                     _harmony.Patch(
                         onHide,
                         postfix: new HarmonyMethod(Resolve("MenuHiddenPostfix")));
+                }
+                if (setTimeScale != null)
+                {
+                    _harmony.Patch(
+                        setTimeScale,
+                        prefix: new HarmonyMethod(Resolve("TimeScalePrefix")));
                 }
 
                 Active = true;
@@ -101,6 +114,17 @@ namespace RemotePlayEnhanced
         private static bool PlayerUpdatePrefix()
         {
             return !(Active && IsOpen);
+        }
+
+        /// <summary>
+        /// Runs before any other writer of Time.timeScale (see HarmonyPriority on
+        /// the method). While the pause menu is up, every write becomes 0.
+        /// </summary>
+        [HarmonyPriority(Priority.First)]
+        private static void TimeScalePrefix(ref float __0)
+        {
+            if (Active && IsOpen)
+                __0 = 0f;
         }
 
         private static void MenuEnabledPostfix(object __instance)
@@ -146,6 +170,8 @@ namespace RemotePlayEnhanced
 
                 if (Time.timeScale != 0f)
                     Time.timeScale = 0f;
+
+                LogHold();
                 return;
             }
 
@@ -154,6 +180,18 @@ namespace RemotePlayEnhanced
 
             _timeHeld = false;
             Time.timeScale = _savedTimeScale <= 0f ? 1f : _savedTimeScale;
+        }
+
+        private static void LogHold()
+        {
+            int now = Environment.TickCount;
+            int since = unchecked(now - _lastHoldLog);
+            if (since >= 0 && since < 3000)
+                return;
+
+            _lastHoldLog = now;
+            Plugin.Log.LogInfo(
+                "PauseState: holding the game; timeScale=" + Time.timeScale);
         }
 
         internal static void Shutdown()
