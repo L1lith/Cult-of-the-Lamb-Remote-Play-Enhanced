@@ -82,6 +82,13 @@ namespace RemotePlayEnhanced
         private static bool _bossArea;
         private static bool _bossLogged;
         private static bool _cinematicLogged;
+        private static MethodInfo _getActiveScene;
+        private static PropertyInfo _sceneHandleProperty;
+        private static int _bossScene = int.MinValue;
+        private static int _lastBossScan;
+
+        /// <summary>Fallback scan rate when the scene API is unavailable.</summary>
+        private const int BossScanFallbackMs = 10000;
 
         private static readonly List<SplitScreenMath.Vec2> Positions = new List<SplitScreenMath.Vec2>(4);
         private static readonly List<int> PositionPlayers = new List<int>(4);
@@ -133,6 +140,20 @@ namespace RemotePlayEnhanced
                 Type bossHud = AccessTools.TypeByName("UIBossHUD");
                 if (bossHud != null)
                     _bossHudInstance = AccessTools.Field(bossHud, "Instance");
+
+                // Boss rooms are their own scenes, so the type scan below runs
+                // once per scene instead of once per second. The scene handle is
+                // resolved by name because the compile-time UnityEngine stubs do
+                // not ship the SceneManagement module.
+                Type sceneManager = AccessTools.TypeByName(
+                    "UnityEngine.SceneManagement.SceneManager");
+                if (sceneManager != null)
+                {
+                    _getActiveScene = AccessTools.Method(sceneManager, "GetActiveScene");
+                    if (_getActiveScene != null)
+                        _sceneHandleProperty = AccessTools.Property(
+                            _getActiveScene.ReturnType, "handle");
+                }
 
                 string[] bossTypeNames =
                 {
@@ -477,6 +498,8 @@ namespace RemotePlayEnhanced
         {
             try
             {
+                // The boss HUD is a cheap reflection read and covers the fight
+                // itself, including a boss that spawns without a scene change.
                 if (_bossHudInstance != null)
                 {
                     object hud = _bossHudInstance.GetValue(null);
@@ -492,22 +515,26 @@ namespace RemotePlayEnhanced
                     return _bossArea;
                 _lastBossCheck = now;
 
-                if (_bossAreaTypes != null)
+                // The type scan is a full scene traversal per type, so it only
+                // runs when the scene changed. Boss rooms are separate scenes.
+                int scene = ActiveSceneHandle();
+                if (scene != int.MinValue)
                 {
-                    for (int i = 0; i < _bossAreaTypes.Length; i++)
-                    {
-                        Type type = _bossAreaTypes[i];
-                        if (type == null)
-                            continue;
-                        if (UnityEngine.Object.FindObjectOfType(type) != null)
-                        {
-                            _bossArea = true;
-                            return true;
-                        }
-                    }
+                    if (scene == _bossScene)
+                        return _bossArea;
+                    _bossScene = scene;
+                }
+                else
+                {
+                    // No scene API: keep the fallback, but at a tenth of the rate.
+                    int sinceScan = unchecked(now - _lastBossScan);
+                    if (sinceScan >= 0 && sinceScan < BossScanFallbackMs)
+                        return _bossArea;
                 }
 
-                _bossArea = false;
+                _lastBossScan = now;
+                _bossArea = HasBossManager();
+                return _bossArea;
             }
             catch (Exception)
             {
@@ -515,6 +542,44 @@ namespace RemotePlayEnhanced
             }
 
             return _bossArea;
+        }
+
+        private static bool HasBossManager()
+        {
+            if (_bossAreaTypes == null)
+                return false;
+
+            for (int i = 0; i < _bossAreaTypes.Length; i++)
+            {
+                Type type = _bossAreaTypes[i];
+                if (type == null)
+                    continue;
+                if (UnityEngine.Object.FindObjectOfType(type) != null)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Handle of the active scene, or int.MinValue when the API is missing.
+        /// Reflection keeps the mod compiling without the SceneManagement stubs.
+        /// </summary>
+        private static int ActiveSceneHandle()
+        {
+            if (_getActiveScene == null || _sceneHandleProperty == null)
+                return int.MinValue;
+
+            try
+            {
+                object scene = _getActiveScene.Invoke(null, null);
+                object handle = _sceneHandleProperty.GetValue(scene, null);
+                return handle is int ? (int)handle : int.MinValue;
+            }
+            catch (Exception)
+            {
+                return int.MinValue;
+            }
         }
 
         private static bool AllPlayersVisible(Camera camera, float margin)

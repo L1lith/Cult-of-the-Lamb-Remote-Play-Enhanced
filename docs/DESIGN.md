@@ -332,6 +332,31 @@ Consequences in co-op, and what the mod does about them:
 Toggle: `[Features] CoopLandPurchase`, default on, exposed as "Co-op land
 purchases" in the app and as `coop-land-purchase` in `capabilities.json`.
 
+## 8.2 Polling budget
+
+`Object.FindObjectOfType` / `FindObjectsOfType` traverse the whole scene and
+allocate; in the base map they cost milliseconds each. The first builds polled
+them on a timer — eight boss types per second, one culler scan plus a full
+area `SetActive` pass per second, and six more scans per two seconds from the
+follower-UI diagnostics. That produced a visible hitch roughly once a second,
+in single-player as well, because the boss check ran before the player count
+was examined.
+
+Rules that keep it gone:
+
+- No scene-wide scan on a repeating timer. `SplitScreenFeature` scans the boss
+  types once per **scene** (handle read through `SceneManager` by reflection,
+  since the compile-time stubs lack the module) and keeps the cheap
+  `UIBossHUD.Instance` read as the mid-scene signal.
+- `CullingFeature` no longer re-activates areas on a timer: it prefixes
+  `BaseBiomeAreaCulling.Update` and skips it while split view, the cinematic
+  hold or the follower summary is up, loading the areas once when the hold
+  begins and caching the culler instances per scene.
+- Diagnostics log text, not object graphs; `LogPresent`-style enumeration was
+  removed from the two-second follower-UI snapshot.
+- Remaining one-second work is reflection reads of a handful of fields, and the
+  land-purchase tick is a few float comparisons.
+
 ## 9. Version tolerance
 
 Requirement: install on any version; if a game update breaks us, rerun the app
@@ -445,6 +470,7 @@ re-derive it.
 | Lamb and Goat are skins on one Spine skeleton sharing one atlas | Guest avatars are a skin assignment, not new art |
 | Character atlas is 955 regions across `images/`, `Face/`, `Weapons/`, `effects/`, `Tools/`, `Items/`, `Curses/` | Skin authoring has a fixed, known vocabulary |
 | Base atlas lives in `resources.assets`; emissions in a bundle | Asset tooling must consult both locations |
+| `FindObjectOfType` costs a full scene traversal; eight boss types polled per second was the once-a-second stutter | Detection is now edge-triggered (scene handle, HUD read) instead of timer-driven |
 
 ## 14. Milestones
 

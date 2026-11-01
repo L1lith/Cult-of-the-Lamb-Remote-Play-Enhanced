@@ -1271,40 +1271,11 @@ namespace RemotePlayEnhanced
                     + " coop=" + CoopActive()
                     + " players=" + PlayersCount()
                     + " scale=" + Time.timeScale);
-
-                LogPresent(_uiType);
-                LogPresent(_wheelType);
-                LogPresent(_summaryType);
-                LogPresent(_conversationType);
-                LogPresent(_dialogueType);
-                LogPresent(_dialogueWheelType);
             }
             catch (Exception e)
             {
                 Plugin.Log.LogInfo("FollowerUI debug failed: " + e.Message);
                 _lastDebug = now;
-            }
-        }
-
-        private static void LogPresent(Type type)
-        {
-            if (type == null)
-                return;
-
-            try
-            {
-                UnityEngine.Object found = UnityEngine.Object.FindObjectOfType(type);
-                if (found == null)
-                    return;
-
-                Plugin.Log.LogInfo(
-                    "FollowerUI debug object: " + type.FullName
-                    + " name=" + found.name
-                    + " active=" + ((Component)found).gameObject.activeInHierarchy);
-            }
-            catch (Exception)
-            {
-                // Diagnostics only.
             }
         }
 

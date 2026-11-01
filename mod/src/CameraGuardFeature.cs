@@ -108,8 +108,13 @@ namespace RemotePlayEnhanced
     /// <summary>
     /// BaseBiomeAreaCulling only tracks Camera.main. In split screen that
     /// deactivates areas visible to the other player, which also disables their
-    /// interactions. While split, force all cullable areas loaded and stop the
-    /// culler from deactivating them again.
+    /// interactions.
+    ///
+    /// The earlier version re-scanned the whole scene with FindObjectsOfType
+    /// every second and re-activated every area, which cost a visible hitch on
+    /// the base map. Instead this stops the culler's Update while more than one
+    /// viewport is in use and loads the areas once, when the hold begins; the
+    /// culler is then handed control back untouched.
     /// </summary>
     internal static class CullingFeature
     {
@@ -118,16 +123,22 @@ namespace RemotePlayEnhanced
         internal static bool Active { get; private set; }
         internal static string Reason { get; private set; }
 
+        private static Harmony _harmony;
         private static Type _cullingType;
         private static FieldInfo _areaList;
         private static FieldInfo _disabled;
-        private static int _lastTick;
-        private static bool _forced;
+        private static UnityEngine.Object[] _cullers = new UnityEngine.Object[0];
+        private static bool _held;
+        private static bool _loggedHold;
+        private static bool _loggedFailure;
 
         internal static void Install()
         {
             Active = false;
             Reason = null;
+            _held = false;
+            _cullers = new UnityEngine.Object[0];
+
             try
             {
                 _cullingType = AccessTools.TypeByName("BaseBiomeAreaCulling");
@@ -145,14 +156,38 @@ namespace RemotePlayEnhanced
                     return;
                 }
 
+                MethodInfo update = AccessTools.Method(_cullingType, "Update");
+                if (update == null)
+                {
+                    Reason = "BaseBiomeAreaCulling.Update not found";
+                    return;
+                }
+
+                _harmony = new Harmony(Plugin.Guid + ".culling");
+                _harmony.Patch(
+                    update,
+                    prefix: new HarmonyMethod(typeof(CullingFeature).GetMethod(
+                        "UpdatePrefix", BindingFlags.Static | BindingFlags.NonPublic)));
+
                 Active = true;
-                Reason = "culled areas loaded during split screen";
+                Reason = "off-screen areas stay loaded during split screen";
             }
             catch (Exception e)
             {
                 Active = false;
                 Reason = "reflection failed: " + e.GetType().Name + ": " + e.Message;
+                Plugin.Log.LogWarning("Culling: " + Reason);
             }
+        }
+
+        /// <summary>
+        /// While several viewports are live, the single-camera culler must not run
+        /// at all: it only knows Camera.main and would unload what the other
+        /// players can see.
+        /// </summary>
+        private static bool UpdatePrefix()
+        {
+            return !Active || !Needed();
         }
 
         internal static void Tick()
@@ -160,25 +195,33 @@ namespace RemotePlayEnhanced
             if (!Active)
                 return;
 
-            bool needed = SplitScreenFeature.IsSplitActive
-                          || FollowerInteractionUiFeature.SummaryOpen;
-            if (!needed)
-            {
-                if (_forced)
-                    Restore();
+            bool needed = Needed();
+            if (needed == _held)
                 return;
-            }
 
-            int now = Environment.TickCount;
-            int elapsed = unchecked(now - _lastTick);
-            if (elapsed < 1000 && elapsed > -1000)
-                return;
-            _lastTick = now;
-            _forced = true;
+            _held = needed;
+            if (needed)
+                ForceLoadAll();
+            else
+                ReleaseCullers();
+        }
 
+        private static bool Needed()
+        {
+            return SplitScreenFeature.IsSplitActive
+                   || SplitScreenFeature.CinematicHold
+                   || FollowerInteractionUiFeature.SummaryOpen;
+        }
+
+        /// <summary>
+        /// One pass when the hold begins. The instances are cached per scene so
+        /// this never becomes a per-second scene scan.
+        /// </summary>
+        private static void ForceLoadAll()
+        {
             try
             {
-                UnityEngine.Object[] cullers = UnityEngine.Object.FindObjectsOfType(_cullingType);
+                UnityEngine.Object[] cullers = Cullers();
                 for (int i = 0; i < cullers.Length; i++)
                 {
                     object culler = cullers[i];
@@ -198,27 +241,60 @@ namespace RemotePlayEnhanced
                             go.SetActive(true);
                     }
                 }
+
+                if (!_loggedHold)
+                {
+                    _loggedHold = true;
+                    Plugin.Log.LogInfo(
+                        "Culling: areas held loaded for split view (" + cullers.Length
+                        + " cullers).");
+                }
             }
             catch (Exception e)
             {
-                Plugin.Log.LogWarning("Culling: " + e.Message);
-                Active = false;
+                if (!_loggedFailure)
+                {
+                    _loggedFailure = true;
+                    Plugin.Log.LogWarning("Culling: " + e.Message);
+                }
             }
         }
 
-        private static void Restore()
+        private static void ReleaseCullers()
         {
-            _forced = false;
             try
             {
-                UnityEngine.Object[] cullers = UnityEngine.Object.FindObjectsOfType(_cullingType);
+                UnityEngine.Object[] cullers = _cullers;
                 for (int i = 0; i < cullers.Length; i++)
-                    _disabled.SetValue(cullers[i], false);
+                {
+                    if (cullers[i] != null)
+                        _disabled.SetValue(cullers[i], false);
+                }
             }
             catch (Exception)
             {
-                // Scene change; culling will reinitialize.
+                // Scene change; the culler reinitialises on its own.
             }
+        }
+
+        /// <summary>
+        /// Cached instances. A scene change destroys them, which shows up as null
+        /// entries, so that is the only time the scene is scanned again.
+        /// </summary>
+        private static UnityEngine.Object[] Cullers()
+        {
+            for (int i = 0; i < _cullers.Length; i++)
+            {
+                if (_cullers[i] != null)
+                    continue;
+                _cullers = new UnityEngine.Object[0];
+                break;
+            }
+
+            if (_cullers.Length == 0)
+                _cullers = UnityEngine.Object.FindObjectsOfType(_cullingType);
+
+            return _cullers;
         }
     }
 }
