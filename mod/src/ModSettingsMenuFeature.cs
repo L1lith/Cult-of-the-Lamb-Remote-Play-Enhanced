@@ -80,6 +80,7 @@ namespace RemotePlayEnhanced
         private const float Padding = 16f;
 
         private static GameObject _panel;
+        private static GameObject _vanillaColumn;
         private static Type _rectType;
         private static Type _imageType;
         private static Type _tmpType;
@@ -439,6 +440,13 @@ namespace RemotePlayEnhanced
 
                 _open = true;
                 _tab = 0;
+
+                // The page replaces the menu's own button list while it is up.
+                Transform column = _settingsButton.transform.parent;
+                _vanillaColumn = column == null ? null : column.gameObject;
+                if (_vanillaColumn != null)
+                    _vanillaColumn.SetActive(false);
+
                 BuildPage();
             }
             catch (Exception e)
@@ -458,6 +466,12 @@ namespace RemotePlayEnhanced
             rect.pivot = new Vector2(0f, 1f);
             rect.anchoredPosition = new Vector2(70f, -70f);
             rect.sizeDelta = new Vector2(PanelWidth, 560f);
+
+            // A nested canvas with override sorting draws the page above the
+            // menu and gives its own raycaster something to work with.
+            Component canvasComponent = panel.AddComponent(FindType("UnityEngine.Canvas"));
+            SetMember(canvasComponent, "overrideSorting", true);
+            SetMember(canvasComponent, "sortingOrder", 32760);
 
             Type raycaster = FindType("UnityEngine.UI.GraphicRaycaster");
             if (raycaster != null)
@@ -479,6 +493,10 @@ namespace RemotePlayEnhanced
                 UnityEngine.Object.Destroy(_panel);
             _panel = null;
 
+            if (_vanillaColumn != null)
+                _vanillaColumn.SetActive(true);
+            _vanillaColumn = null;
+
             Select(_settingsButton == null ? null : _settingsButton.gameObject);
         }
 
@@ -490,6 +508,10 @@ namespace RemotePlayEnhanced
             if (_panel != null)
                 UnityEngine.Object.Destroy(_panel);
             _panel = null;
+
+            if (_vanillaColumn != null)
+                _vanillaColumn.SetActive(true);
+            _vanillaColumn = null;
         }
 
         private static void BuildPage()
@@ -734,89 +756,50 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// One row, built from scratch: our Image, our MMButton, our TMP label.
-        /// The look (sprite, colour block, font, material) is copied from the
-        /// menu's own button; nothing about its behaviour is reused, so no vanilla
-        /// handler can ever fire from this page.
+        /// One row is a copy of the menu's own button, so the sprite, outline,
+        /// font, colour block and press animation are exactly the game's. What is
+        /// *not* copied is behaviour: Instantiate drops runtime listeners, and
+        /// confirmation is subscribed to MMButton.OnConfirm, so a row can only run
+        /// the action it is given here.
         /// </summary>
         private static GameObject MakeButton(string name, Action action)
         {
-            GameObject go = new GameObject(
-                name, _rectType, _imageType, _mmButtonType);
+            GameObject go = UnityEngine.Object.Instantiate(
+                _settingsButton.gameObject, _panel.transform, false);
+            go.name = name;
             go.SetActive(true);
+
             RectTransform rect = (RectTransform)go.transform;
-            rect.SetParent(_panel.transform, false);
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
 
-            Component image = go.GetComponent(_imageType);
-            if (image != null && _styleImage != null)
-            {
-                CopyMember(_styleImage, image, "sprite");
-                CopyMember(_styleImage, image, "material");
-                CopyMember(_styleImage, image, "type");
-                CopyMember(_styleImage, image, "pixelsPerUnitMultiplier");
-                CopyMember(_styleImage, image, "color");
-            }
-            SetMember(image, "raycastTarget", true);
-
-            BuildLabel(go.transform);
-
-            Component button = go.GetComponent(_mmButtonType);
+            Component button = go.GetComponent(_mmButtonType)
+                               ?? go.GetComponent(_buttonType);
             if (button != null)
             {
-                SetMember(button, "targetGraphic", image);
-                if (_transitionType != null)
-                    SetMember(button, "transition", Enum.ToObject(_transitionType, 1));
-                if (_styleColors != null && _colorBlockType != null)
-                    SetMember(button, "colors", _styleColors);
-                SetMember(button, "Confirmable", true);
-                SetMember(button, "interactable", true);
-
                 object player = LocalPlayer();
                 if (player != null)
                     SetMember(button, "playerFarming", player);
-
-                Subscribe(button, action);
+                SetMember(button, "Confirmable", true);
+                SetMember(button, "interactable", true);
             }
 
+            Subscribe(go, action);
             return go;
         }
 
-        private static void BuildLabel(Transform parent)
+        private static void Subscribe(GameObject go, Action action)
         {
-            GameObject go = new GameObject("Text", _rectType, _tmpType);
-            RectTransform rect = (RectTransform)go.transform;
-            rect.SetParent(parent, false);
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(16f, 0f);
-            rect.offsetMax = new Vector2(-16f, 0f);
-
-            Component text = go.GetComponent(_tmpType);
-            if (_styleText != null)
-            {
-                CopyMember(_styleText, text, "font");
-                CopyMember(_styleText, text, "fontSharedMaterial");
-                CopyMember(_styleText, text, "fontSize");
-                CopyMember(_styleText, text, "color");
-                CopyMember(_styleText, text, "alignment");
-            }
-            SetMember(text, "raycastTarget", false);
-            SetMember(text, "enableWordWrapping", false);
-            go.SetActive(true);
-        }
-
-        /// <summary>
-        /// Confirmation for our buttons goes through the game's own
-        /// MMButton.OnConfirm, which is what the navigator fires -- the same path
-        /// the vanilla entries use, but with an empty subscriber list.
-        /// </summary>
-        private static void Subscribe(Component button, Action action)
-        {
-            if (_onConfirmField == null || action == null)
+            if (_onConfirmField == null || action == null || go == null)
                 return;
 
             try
             {
+                Component button = go.GetComponent(_mmButtonType)
+                                   ?? go.GetComponent(_buttonType);
+                if (button == null)
+                    return;
+
                 Delegate existing = _onConfirmField.GetValue(button) as Delegate;
                 Delegate added = Delegate.Combine(existing, new Action(() =>
                 {
