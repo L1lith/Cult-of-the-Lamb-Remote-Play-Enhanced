@@ -40,7 +40,7 @@ namespace RemotePlayEnhanced
         private static float _savedTimeScale = 1f;
         private static int _lastHoldLog;
         private static int _playerSkips;
-        private static int _deltaHits;
+        private static int _patchFailures;
         private static MethodInfo _setStateForAllPlayers;
         private static bool _playersFrozen;
         private static float _openedAt;
@@ -50,6 +50,7 @@ namespace RemotePlayEnhanced
             Active = false;
             Reason = null;
             _menu = null;
+            _patchFailures = 0;
 
             try
             {
@@ -64,16 +65,16 @@ namespace RemotePlayEnhanced
                 MethodInfo update = playerFarming == null
                     ? null
                     : AccessTools.Method(playerFarming, "Update");
-                // PlayerFarming.Update does not move anybody: the walk, dodge and
-                // lunge all live in PlayerController, which reads gameplay input
-                // itself. Both have to stand still.
+
+                // PlayerFarming.Update does not move anybody: walking, dodging and
+                // lunging live in PlayerController, and the interact button is
+                // polled by Interactor. All three read gameplay input themselves,
+                // so all three have to stand still.
                 Type controller = AccessTools.TypeByName("PlayerController");
                 MethodInfo controllerUpdate = controller == null
                     ? null
                     : AccessTools.Method(controller, "Update");
 
-                // Interact prompts are polled by the Interactor component, so the
-                // action button needs its own stop as well.
                 Type interactor = AccessTools.TypeByName("Interactor");
                 MethodInfo interactorUpdate = interactor == null
                     ? null
@@ -81,70 +82,34 @@ namespace RemotePlayEnhanced
 
                 MethodInfo onEnable = AccessTools.Method(_menuType, "OnEnable");
                 MethodInfo onHide = AccessTools.Method(_menuType, "OnHideStarted");
-                if (update == null || onEnable == null)
+                if (onEnable == null)
                 {
-                    Reason = "pause menu or player update not found";
+                    Reason = "pause menu lifecycle not found";
                     return;
                 }
 
-                // Pinning the property is what makes the hold stick: several game
-                // systems write Time.timeScale straight after the mod's Update, so
-                // setting it once per frame was simply overwritten again.
                 MethodInfo setTimeScale = AccessTools.Method(
                     typeof(Time), "set_timeScale");
-                MethodInfo getDeltaTime = AccessTools.Method(
-                    typeof(Time), "get_deltaTime");
+
+                if (playerFarming != null)
+                {
+                    _setStateForAllPlayers = AccessTools.Method(
+                        playerFarming, "SetStateForAllPlayers",
+                        new[] { typeof(int), typeof(bool), playerFarming });
+                }
 
                 _harmony = new Harmony(Plugin.Guid + ".pause-state");
-                _harmony.Patch(
-                    update,
-                    prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
-                if (controllerUpdate != null)
-                {
-                    _harmony.Patch(
-                        controllerUpdate,
-                        prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
-                }
-                if (interactorUpdate != null)
-                {
-                    _harmony.Patch(
-                        interactorUpdate,
-                        prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
-                }
 
-                MethodInfo playerFarmingType = AccessTools.Method(
-                    playerFarming, "SetStateForAllPlayers",
-                    new[]
-                    {
-                        typeof(int), typeof(bool),
-                        playerFarming,
-                    });
-                _setStateForAllPlayers = playerFarmingType;
-                _harmony.Patch(
-                    onEnable,
-                    postfix: new HarmonyMethod(Resolve("MenuEnabledPostfix")));
-                if (onHide != null)
-                {
-                    _harmony.Patch(
-                        onHide,
-                        postfix: new HarmonyMethod(Resolve("MenuHiddenPostfix")));
-                }
-                if (setTimeScale != null)
-                {
-                    _harmony.Patch(
-                        setTimeScale,
-                        prefix: new HarmonyMethod(Resolve("TimeScalePrefix")));
-                }
-                if (getDeltaTime != null)
-                {
-                    // Frame time is the lever that cannot be argued with: even if
-                    // the engine ignores the scale, everything that steps by
-                    // Time.deltaTime stands still. It waits a moment so the menu's
-                    // own open animation still plays.
-                    _harmony.Patch(
-                        getDeltaTime,
-                        postfix: new HarmonyMethod(Resolve("DeltaTimePostfix")));
-                }
+                // Every patch stands on its own. Harmony throws
+                // InvalidProgramException for engine methods it cannot wrap
+                // (Time.deltaTime is one), and letting that escape used to switch
+                // the whole feature off with it.
+                TryPatch(update, "PlayerUpdatePrefix", false);
+                TryPatch(controllerUpdate, "PlayerUpdatePrefix", false);
+                TryPatch(interactorUpdate, "PlayerUpdatePrefix", false);
+                TryPatch(onEnable, "MenuEnabledPostfix", true);
+                TryPatch(onHide, "MenuHiddenPostfix", true);
+                TryPatch(setTimeScale, "TimeScalePrefix", false);
 
                 Active = true;
                 Reason = "players hold still while the pause menu is open";
@@ -154,7 +119,7 @@ namespace RemotePlayEnhanced
                     + " controller=" + PatchCount(controllerUpdate)
                     + " interactor=" + PatchCount(interactorUpdate)
                     + " timeScale=" + PatchCount(setTimeScale)
-                    + " delta=" + PatchCount(getDeltaTime)
+                    + " failures=" + _patchFailures
                     + " state=" + (_setStateForAllPlayers != null ? "yes" : "no"));
             }
             catch (Exception e)
@@ -276,6 +241,36 @@ namespace RemotePlayEnhanced
             }
         }
 
+        /// <summary>
+        /// Patch one method and treat a failure as that patch only: Harmony throws
+        /// InvalidProgramException for engine methods it cannot wrap, and letting
+        /// that escape used to switch off every other pause patch with it.
+        /// </summary>
+        private static void TryPatch(MethodInfo method, string prefixName, bool postfix)
+        {
+            if (method == null)
+            {
+                _patchFailures++;
+                return;
+            }
+
+            try
+            {
+                HarmonyMethod patch = new HarmonyMethod(Resolve(prefixName));
+                _harmony.Patch(
+                    method,
+                    prefix: postfix ? null : patch,
+                    postfix: postfix ? patch : null);
+            }
+            catch (Exception e)
+            {
+                _patchFailures++;
+                Plugin.Log.LogWarning(
+                    "PauseState: could not patch " + method.Name + ": "
+                    + e.GetType().Name + ": " + e.Message);
+            }
+        }
+
         private static int PatchCount(MethodInfo method)
         {
             try
@@ -289,25 +284,6 @@ namespace RemotePlayEnhanced
             }
         }
 
-        /// <summary>
-        /// Zero frame time once the menu has finished opening. Everything that
-        /// advances by Time.deltaTime -- movement, followers, timers, tweens --
-        /// stops; the menu itself has already animated in by then.
-        /// </summary>
-        private static void DeltaTimePostfix(ref float __result)
-        {
-            if (!Active || !IsOpen)
-                return;
-
-            // 0.35 s is long enough for the pause menu's open animation and short
-            // enough that a player cannot act behind it.
-            if (Time.unscaledTime - _openedAt < 0.35f)
-                return;
-
-            _deltaHits++;
-            __result = 0f;
-        }
-
         private static void LogHold()
         {
             int now = Environment.TickCount;
@@ -319,7 +295,6 @@ namespace RemotePlayEnhanced
             Plugin.Log.LogInfo(
                 "PauseState: holding the game; timeScale=" + Time.timeScale
                 + " skips=" + _playerSkips
-                + " deltas=" + _deltaHits
                 + " frozen=" + _playersFrozen);
         }
 
