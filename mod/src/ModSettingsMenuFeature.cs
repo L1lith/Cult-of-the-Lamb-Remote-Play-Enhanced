@@ -113,6 +113,8 @@ namespace RemotePlayEnhanced
         private static Type _mmSelectableType;
         private static MethodInfo _changeSelection;
         private static Component _navigator;
+        private static bool _navigatorReported;
+        private static bool _loggedFocus;
 
         internal static void Install()
         {
@@ -1141,10 +1143,11 @@ namespace RemotePlayEnhanced
             if (go == null)
                 return;
 
-            // The pause menu's own navigator owns the cursor: hand it the row and
-            // it will do the rest, including the highlight.
-            if (SelectThroughNavigator(go))
-                return;
+            // Tell the navigator first so it does not snap the cursor back to a
+            // hidden menu button, then make sure the EventSystem agrees -- the pad
+            // moves whatever the EventSystem has selected.
+            ForceNavigatorCurrent(go);
+            SelectThroughNavigator(go);
 
             try
             {
@@ -1191,11 +1194,58 @@ namespace RemotePlayEnhanced
                     return false;
 
                 _changeSelection.Invoke(navigator, new object[] { mm });
+
+                if (!_loggedFocus)
+                {
+                    _loggedFocus = true;
+                    Plugin.Log.LogInfo(
+                        "InGameSettings: focus handed to the navigator on " + go.name);
+                }
+
                 return true;
+            }
+            catch (Exception e)
+            {
+                if (!_loggedFocus)
+                {
+                    _loggedFocus = true;
+                    Plugin.Log.LogWarning(
+                        "InGameSettings: ChangeSelection failed: "
+                        + e.GetType().Name + ": " + e.Message);
+                }
+
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// The navigator keeps its own current selectable and would otherwise snap
+        /// the cursor back to the hidden menu buttons every frame. Writing that
+        /// field directly is the last resort when ChangeSelection was not usable.
+        /// </summary>
+        private static void ForceNavigatorCurrent(GameObject go)
+        {
+            Component navigator = Navigator();
+            if (navigator == null)
+                return;
+
+            try
+            {
+                FieldInfo current = navigator.GetType().GetField(
+                    "_currentSelectable",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+                if (current == null)
+                    return;
+
+                object mm = _mmSelectableType == null ? null : go.GetComponent(_mmSelectableType);
+                if (mm == null)
+                    return;
+
+                current.SetValue(navigator, mm);
             }
             catch (Exception)
             {
-                return false;
+                // Reported by the ChangeSelection path.
             }
         }
 
@@ -1214,6 +1264,38 @@ namespace RemotePlayEnhanced
             catch (Exception)
             {
                 _navigator = null;
+            }
+
+            if (_navigator == null)
+            {
+                // The navigator can live on an inactive or DontDestroyOnLoad object,
+                // which FindObjectOfType will not return.
+                try
+                {
+                    UnityEngine.Object[] all =
+                        UnityEngine.Resources.FindObjectsOfTypeAll(_navigatorType);
+                    for (int i = 0; i < all.Length; i++)
+                    {
+                        Component candidate = all[i] as Component;
+                        if (candidate != null)
+                        {
+                            _navigator = candidate;
+                            break;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Leave it null and report below.
+                }
+            }
+
+            if (!_navigatorReported)
+            {
+                _navigatorReported = true;
+                Plugin.Log.LogInfo(
+                    "InGameSettings: navigator instance "
+                    + (_navigator != null ? "found (" + _navigator.name + ")" : "NOT found"));
             }
 
             return _navigator;

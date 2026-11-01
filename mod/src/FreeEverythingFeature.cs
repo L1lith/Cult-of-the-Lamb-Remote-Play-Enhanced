@@ -37,6 +37,7 @@ namespace RemotePlayEnhanced
         private static bool _baseline;
         private static int _patched;
         private static bool _affordPatched;
+        private static bool _quantityPatched;
 
         internal static void Install()
         {
@@ -108,6 +109,37 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                // Some paths read the quantity straight from the inventory instead
+                // of asking an ItemCost, so the count itself answers generously too.
+                Type inventoryStatic = AccessTools.TypeByName("Inventory");
+                if (inventoryStatic != null)
+                {
+                    foreach (MethodInfo quantity in inventoryStatic.GetMethods(
+                                 BindingFlags.Public | BindingFlags.Static))
+                    {
+                        if (quantity.Name != "GetItemQuantity"
+                            || quantity.ReturnType != typeof(int)
+                            || quantity.GetParameters().Length != 1)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            _harmony.Patch(
+                                quantity,
+                                postfix: new HarmonyMethod(Resolve("QuantityPostfix")));
+                            _quantityPatched = true;
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogWarning(
+                                "FreeEverything: could not patch " + quantity + ": "
+                                + e.Message);
+                        }
+                    }
+                }
+
                 if (_patched == 0)
                 {
                     Reason = "Inventory.ChangeItemQuantity not found";
@@ -117,7 +149,8 @@ namespace RemotePlayEnhanced
 
                 Active = true;
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
-                    + (_buildingsFreeField != null ? " and marked free" : "");
+                    + (_quantityPatched ? ", stock reads as plentiful" : "")
+                    + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
             catch (Exception e)
@@ -147,6 +180,21 @@ namespace RemotePlayEnhanced
         /// "yes" here covers buildings, upgrades, crown abilities and shop stock
         /// in one place -- and the red "cannot afford" tooltip goes with it.
         /// </summary>
+        /// <summary>
+        /// Reads of the stock answer with at least a few hundred while the setting
+        /// is on, so any check that counts items directly (rather than asking an
+        /// ItemCost) still lets the purchase through. Nothing is deducted: the
+        /// spend prefix drops negative changes.
+        /// </summary>
+        private static void QuantityPostfix(ref int __result)
+        {
+            if (!Enabled())
+                return;
+
+            if (__result < 999)
+                __result = 999;
+        }
+
         private static bool AffordPrefix(ref bool __result)
         {
             if (!Enabled())
