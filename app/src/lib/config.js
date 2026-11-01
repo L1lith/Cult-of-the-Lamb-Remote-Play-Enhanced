@@ -58,6 +58,15 @@ export const SCHEMA = [
     help: 'Buying land only locks the buyer; the reveal stays full screen and everyone else keeps playing.',
   },
   {
+    section: 'Features',
+    key: 'InGameSettings',
+    path: ['features', 'inGameSettings'],
+    type: 'bool',
+    default: true,
+    label: 'In-game settings menu',
+    help: 'Adds a MOD SETTINGS entry below Settings in the pause menu.',
+  },
+  {
     section: 'Camera',
     key: 'MergeDistance',
     path: ['camera', 'mergeDistance'],
@@ -188,6 +197,7 @@ export const FEATURE_LABELS = {
   'split-area-culling': 'Load visible split areas',
   'bulk-tithes': 'Bulk tithes',
   'coop-land-purchase': 'Co-op land purchases',
+  'in-game-settings': 'In-game settings menu',
 };
 
 export const VALID_STATES = ['active', 'degraded', 'unavailable'];

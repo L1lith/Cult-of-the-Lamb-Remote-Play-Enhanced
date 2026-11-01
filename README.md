@@ -13,9 +13,9 @@ Windows x64; Linux and macOS would need their own proxy and launcher.
 
 > **Status:** milestones 3–8 implemented (4-player expansion, dynamic split
 > screen, conversation/menu merge, dialogue no-freeze, bulk tithes, desktop app)
-> plus the standalone loader and co-op-safe land purchases. Release CI and
-> version-tolerance hardening are in place; the next game update should be
-> validated in-game.
+> plus the standalone loader, co-op-safe land purchases and an in-game mod
+> settings page in the pause menu. Release CI and version-tolerance hardening are
+> in place; the next game update should be validated in-game.
 > Read [`docs/DESIGN.md`](docs/DESIGN.md) first — it is the source of truth for
 > architecture, verified findings, the split-screen algorithm, and
 > version-tolerance strategy.
@@ -92,6 +92,7 @@ Cult of the Lamb/
 | No dialogue freeze | Free movement during conversations; auto-exit when you walk away |
 | Bulk tithes | Collect every follower in radius at once; no doctrine requirement |
 | Co-op land purchases | Only the buyer is locked during the land reveal; the other players keep playing and the view stays full screen |
+| In-game mod settings | MOD SETTINGS entry below Settings in the pause menu, with tabs that write config.cfg live |
 
 COTLMP is **not** a dependency. If a `COTLMP` folder is present the mod disables
 its co-op patches so the two cannot fight over `CoopManager`.

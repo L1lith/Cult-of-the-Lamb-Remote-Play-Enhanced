@@ -13,6 +13,7 @@ pub struct ModConfig {
     pub dialogue_no_freeze: bool,
     pub bulk_tithes: bool,
     pub coop_land_purchase: bool,
+    pub in_game_settings: bool,
     pub merge_distance: f64,
     pub split_distance: f64,
     pub transition_ms: i32,
@@ -33,6 +34,7 @@ impl Default for ModConfig {
             dialogue_no_freeze: true,
             bulk_tithes: true,
             coop_land_purchase: true,
+            in_game_settings: true,
             merge_distance: 8.0,
             split_distance: 10.0,
             transition_ms: 250,
@@ -88,6 +90,9 @@ impl ModConfig {
                 }
                 ("Features", "CoopLandPurchase") => {
                     config.coop_land_purchase = parse_bool(value, config.coop_land_purchase);
+                }
+                ("Features", "InGameSettings") => {
+                    config.in_game_settings = parse_bool(value, config.in_game_settings);
                 }
                 ("Camera", "MergeDistance") => {
                     if let Ok(parsed) = value.parse() {
@@ -158,6 +163,7 @@ impl ModConfig {
              DialogueNoFreeze = {}\n\
              BulkTithes = {}\n\
              CoopLandPurchase = {}\n\
+             InGameSettings = {}\n\
              \n\
              [Camera]\n\
              MergeDistance = {}\n\
@@ -179,6 +185,7 @@ impl ModConfig {
             self.dialogue_no_freeze,
             self.bulk_tithes,
             self.coop_land_purchase,
+            self.in_game_settings,
             self.merge_distance,
             self.split_distance,
             self.transition_ms,
@@ -295,6 +302,7 @@ mod tests {
             "[Features]",
             "BulkTithes = true",
             "CoopLandPurchase = true",
+            "InGameSettings = true",
             "[Camera]",
             "SplitDistance = 10",
             "[Dialogue]",
@@ -330,6 +338,7 @@ mod tests {
 
             [Features]
             CoopLandPurchase = false
+            InGameSettings = false
 
             [Camera]
             MergeDistance = 10.5
@@ -343,6 +352,7 @@ mod tests {
         assert_eq!(config.merge_distance, 10.5);
         assert_eq!(config.split_distance, 10.0);
         assert!(!config.coop_land_purchase);
+        assert!(!config.in_game_settings);
         assert_eq!(config.tithe_key, "F2");
     }
 

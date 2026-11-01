@@ -227,7 +227,7 @@ namespace RemotePlayEnhanced
         /// </summary>
         private static bool OnInteractPrefix()
         {
-            if (!Active || !_running)
+            if (!Enabled() || !_running)
                 return true;
 
             Plugin.Log.LogInfo(
@@ -241,7 +241,7 @@ namespace RemotePlayEnhanced
         /// </summary>
         private static void OnInteractPostfix(object[] __args)
         {
-            if (!Active || _running)
+            if (!Enabled() || _running)
                 return;
 
             object stateMachine = __args != null && __args.Length > 0 ? __args[0] : null;
@@ -351,7 +351,7 @@ namespace RemotePlayEnhanced
         [HarmonyPriority(Priority.First)]
         private static void ConversationNewPrefix(ref bool __0, bool __2)
         {
-            if (!Active || !_running || !__0 || __2)
+            if (!Enabled() || !_running || !__0 || __2)
                 return;
 
             __0 = false;
@@ -371,10 +371,21 @@ namespace RemotePlayEnhanced
         /// </summary>
         private static bool SetStateForAllPlayersPrefix(object[] __args)
         {
-            if (!Active || !_running || __args == null || __args.Length == 0)
+            if (!Enabled() || !_running || __args == null || __args.Length == 0)
                 return true;
 
             return !(__args[0] is int) || (int)__args[0] != InactiveState;
+        }
+
+        /// <summary>
+        /// The in-game menu can switch this off while the game is running, so
+        /// the hooks consult the setting instead of only the install result.
+        /// </summary>
+        private static bool Enabled()
+        {
+            return Active
+                   && (Plugin.Settings == null
+                       || Plugin.Settings.EnableCoopLandPurchase.Value);
         }
 
         private static void FreezeBuyer()

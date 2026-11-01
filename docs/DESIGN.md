@@ -357,6 +357,51 @@ Rules that keep it gone:
 - Remaining one-second work is reflection reads of a handful of fields, and the
   land-purchase tick is a few float comparisons.
 
+## 8.3 In-game mod settings
+
+The vanilla settings screen is a prefab: `Lamb.UI.SettingsMenu.UISettingsMenuController`
+holds five page components (`_gameSettings`, `_graphicsSettings`,
+`_accessibilitySettings`, `_audioSettings`, `_controlSettings`), each with its
+own widgets bound in the prefab. A sixth tab would mean cloning a page and
+rewiring every widget, so the mod does not touch that screen at all.
+
+Instead the pause menu grows one entry:
+
+- `Lamb.UI.PauseMenu.UIPauseMenuController._settingsButton` is a `MMButton`
+  (a `UnityEngine.UI.Button`) whose label is `TMPro.TMP_Text`. The mod clones
+  that GameObject, renames it, inserts it at the next sibling index — directly
+  below Settings — clears the clone's click listeners and wires its own.
+- Opening it clones the button **column** and keeps one button as a row
+  template, so spacing, font, sounds and selectable setup come from the game's
+  own prefab. The vanilla column is hidden while the mod page is up and
+  restored on close.
+- Rows are rebuilt from the template: a tab row that cycles on confirm, up to
+  six option rows, and Back. If the column has no `LayoutGroup` the rows are
+  stepped from the spacing the vanilla buttons had, so absolute-positioned
+  menus do not pile every row in one spot. Four tabs: Co-op (the five feature toggles),
+  Camera (six presets), Dialogue (exit radius) and Tithes (radius, cooldown,
+  key).
+- Navigation is forced to `Selectable.Navigation.Mode.Automatic` on every row,
+  because the clone would otherwise keep serialised links into the vanilla
+  column.
+- `UIPauseMenuController.OnCancelButtonInput` is prefixed: while the page is
+  open, cancel closes the page instead of the pause menu. `UIMenuBase.Hide`
+  gets a postfix that resets the state when the menu closes for any reason.
+- Labels are re-applied every 250 ms while the page is open: the cloned
+  `Start` can re-localise the text a frame after it is set.
+
+Every change is written to `config.cfg` immediately through the mod's own
+`ModConfig.Save`. All toggles are read live by their features — the land
+purchase hooks consult the setting rather than only the install result, and the
+split director, hot-join, dialogue and tithe code already re-read it per tick.
+Patches stay installed when a feature is switched off; they check the setting
+and do nothing.
+
+Escape hatch: `[Features] InGameSettings = false` skips the whole feature, so a
+misbehaving clone cannot trap anyone in the pause menu. If `_settingsButton`,
+`TMP_Text` or the click hook cannot be resolved, the feature reports
+`unavailable` and the pause menu is left untouched.
+
 ## 9. Version tolerance
 
 Requirement: install on any version; if a game update breaks us, rerun the app
@@ -471,6 +516,8 @@ re-derive it.
 | Character atlas is 955 regions across `images/`, `Face/`, `Weapons/`, `effects/`, `Tools/`, `Items/`, `Curses/` | Skin authoring has a fixed, known vocabulary |
 | Base atlas lives in `resources.assets`; emissions in a bundle | Asset tooling must consult both locations |
 | `FindObjectOfType` costs a full scene traversal; eight boss types polled per second was the once-a-second stutter | Detection is now edge-triggered (scene handle, HUD read) instead of timer-driven |
+| `UIPauseMenuController` keeps its entries as `MMButton` fields (`_settingsButton`, `_saveButton`, ...) wired in `Start`, labels are `TMPro.TMP_Text`, cancel is `OnCancelButtonInput()` calling `Hide(false)` | A mod entry is a clone of one button; no prefab work needed |
+| The settings screen's tabs are five page components in one prefab | Adding a sixth tab means re-binding a whole cloned page, so the mod page lives in the pause menu instead |
 
 ## 14. Milestones
 
@@ -495,3 +542,6 @@ re-derive it.
     buyer is set inactive, the split view holds merged for the reveal, a rival
     purchase is refused, and a watchdog releases anyone left in an interaction
     state. Validate in-game on the next play session.
+16. ✅ In-game mod settings: a MOD SETTINGS entry below Settings in the pause
+    menu, opening a cloned, four-tab page that writes config.cfg live. Needs
+    in-game layout feedback; `InGameSettings = false` disables it.

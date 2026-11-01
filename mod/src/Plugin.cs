@@ -113,6 +113,7 @@ namespace RemotePlayEnhanced
             DialogueNoFreezeFeature.Install(CotlmpPresent);
             BulkTitheFeature.Install(CotlmpPresent);
             LandPurchaseFeature.Install(CotlmpPresent);
+            ModSettingsMenuFeature.Install();
             FollowerInteractionUiFeature.Install();
             CameraGuardFeature.Install();
             CullingFeature.Install();
@@ -169,6 +170,7 @@ namespace RemotePlayEnhanced
 
                 DialogueNoFreezeFeature.Tick(Settings);
                 LandPurchaseFeature.Tick();
+                ModSettingsMenuFeature.Tick();
 
                 if (Settings.EnableBulkTithes.Value && Settings.BulkTitheKey.Value.IsDown())
                     BulkTitheFeature.Activate(Settings);
@@ -217,6 +219,7 @@ namespace RemotePlayEnhanced
             DialogueNoFreezeFeature.Shutdown();
             BulkTitheFeature.Shutdown();
             LandPurchaseFeature.Shutdown();
+            ModSettingsMenuFeature.Shutdown();
         }
 
         private static string ResolveModDirectory()
@@ -378,7 +381,15 @@ namespace RemotePlayEnhanced
                         : (LandPurchaseFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable),
                     !Settings.EnableCoopLandPurchase.Value
                         ? "disabled in config"
-                        : (LandPurchaseFeature.Reason ?? "land purchase patches unavailable"))
+                        : (LandPurchaseFeature.Reason ?? "land purchase patches unavailable")),
+                new FeatureStatus(
+                    ModSettingsMenuFeature.Id,
+                    !Settings.EnableInGameSettings.Value
+                        ? FeatureStatus.Unavailable
+                        : (ModSettingsMenuFeature.Active ? FeatureStatus.Active : FeatureStatus.Unavailable),
+                    !Settings.EnableInGameSettings.Value
+                        ? "disabled in config"
+                        : (ModSettingsMenuFeature.Reason ?? "pause menu entry unavailable"))
             };
         }
 

@@ -194,6 +194,19 @@ The nested coroutine type is found by its `<UnlockSequenceIE>` prefix rather tha
 the compiler's numeric suffix, and state 49 is the "purchase is real" marker; if
 either convention changes, the feature reports `unavailable` and does nothing.
 
+### In-game mod settings
+
+The pause menu gains a `MOD SETTINGS` entry directly below the vanilla Settings
+button. It opens a page with four tabs — Co-op, Camera, Dialogue, Tithes — built
+by cloning the pause menu's own button column, so it uses the game's font,
+spacing and selectables. Confirm on the tab row cycles to the next tab; every
+other row toggles a feature or steps a value through presets, and each change is
+written to `config.cfg` immediately.
+
+Cancel closes the page rather than the pause menu. The feature is off when
+`[Features] InGameSettings` is false, and it disables itself if the pause menu
+fields it needs are missing.
+
 ### Standalone loader
 
 `Bootstrap.dll` implements both Doorstop entry points:
@@ -246,6 +259,7 @@ Written to `RemotePlayEnhanced/config.cfg`, and settable by the Tauri app:
 | Features | `DialogueNoFreeze` | movement during conversations |
 | Features | `BulkTithes` | collect every follower in range |
 | Features | `CoopLandPurchase` | co-op-safe land unlock (default on) |
+| Features | `InGameSettings` | MOD SETTINGS entry in the pause menu (default on) |
 | Camera | `MergeDistance` / `SplitDistance` | hysteresis thresholds |
 | Camera | `TransitionMs` | viewport blend time (default 250) |
 | Camera | `StateDwellMs` | minimum time between split layouts (default 500) |

@@ -115,6 +115,7 @@ namespace RemotePlayEnhanced
         internal Setting<bool> EnableDialogueFree;
         internal Setting<bool> EnableBulkTithes;
         internal Setting<bool> EnableCoopLandPurchase;
+        internal Setting<bool> EnableInGameSettings;
 
         internal Setting<float> MergeDistance;
         internal Setting<float> SplitDistance;
@@ -167,6 +168,8 @@ namespace RemotePlayEnhanced
                 ini.GetBool("Features", "BulkTithes", true));
             config.EnableCoopLandPurchase = new Setting<bool>(
                 ini.GetBool("Features", "CoopLandPurchase", true));
+            config.EnableInGameSettings = new Setting<bool>(
+                ini.GetBool("Features", "InGameSettings", true));
 
             config.MergeDistance = new Setting<float>(
                 ini.GetFloat("Camera", "MergeDistance", 8f, 1f, 200f));
@@ -209,6 +212,7 @@ namespace RemotePlayEnhanced
             ini.Set("Features", "DialogueNoFreeze", Bool(EnableDialogueFree.Value));
             ini.Set("Features", "BulkTithes", Bool(EnableBulkTithes.Value));
             ini.Set("Features", "CoopLandPurchase", Bool(EnableCoopLandPurchase.Value));
+            ini.Set("Features", "InGameSettings", Bool(EnableInGameSettings.Value));
             ini.Set("Camera", "MergeDistance", Float(MergeDistance.Value));
             ini.Set("Camera", "SplitDistance", Float(SplitDistance.Value));
             ini.Set("Camera", "TransitionMs", CameraTransitionMs.Value.ToString(CultureInfo.InvariantCulture));
@@ -387,7 +391,7 @@ namespace RemotePlayEnhanced
                     return new[]
                     {
                         "AutoHotJoin", "DynamicSplitScreen", "DialogueNoFreeze", "BulkTithes",
-                        "CoopLandPurchase",
+                        "CoopLandPurchase", "InGameSettings",
                     };
                 case "Camera":
                     return new[]

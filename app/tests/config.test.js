@@ -27,6 +27,7 @@ DynamicSplitScreen = true
 DialogueNoFreeze = true
 BulkTithes = true
 CoopLandPurchase = false
+InGameSettings = false
 
 [Camera]
 MergeDistance = 10.5
@@ -63,6 +64,7 @@ test('parses a mod config with comments and unknown keys', () => {
   assert.equal(parsed.values['General.PlayerCount'], undefined);
   assert.equal(parsed.values['Features.AutoHotJoin'], false);
   assert.equal(parsed.values['Features.CoopLandPurchase'], false);
+  assert.equal(parsed.values['Features.InGameSettings'], false);
   assert.equal(parsed.values['Camera.MergeDistance'], 10.5);
   assert.equal(parsed.values['Camera.TransitionMs'], 400);
   assert.equal(parsed.values['Tithes.Key'], 'LeftControl + T');
@@ -79,6 +81,7 @@ test('configFromText merges parsed values over defaults', () => {
   assert.equal(config.camera.padding, 2);
   assert.equal(config.tithes.key, 'LeftControl + T');
   assert.equal(config.features.coopLandPurchase, false);
+  assert.equal(config.features.inGameSettings, false);
 });
 
 test('formatting and parsing round-trips the whole model', () => {
