@@ -573,7 +573,6 @@ namespace RemotePlayEnhanced
             try
             {
                 _dialogueOpen = true;
-                _dialogueOpen = true;
                 Time.timeScale = 1f;
                 if (_dialogueControlCameraField != null)
                     _dialogueControlCameraField.SetValue(null, false);
@@ -1040,11 +1039,12 @@ namespace RemotePlayEnhanced
                 bool playing = _dialogueIsPlayingField != null
                                && _dialogueIsPlayingField.GetValue(null) is bool
                                && (bool)_dialogueIsPlayingField.GetValue(null);
-                if (playing && !IsBark() && !_dialogueInitialized)
+
+                // Only co-op needs the fallback. Without the CoopActive() test a
+                // solo conversation re-armed this branch every frame: the init
+                // flag never set, so it logged and retried at frame rate.
+                if (playing && CoopActive() && !IsBark() && !_dialogueInitialized)
                 {
-                    Plugin.Log.LogInfo(
-                        "FollowerUI: isPlaying fallback; active=" + Active
-                        + " coop=" + CoopActive());
                     EnsureLocalDialogue();
                 }
                 else if (!playing && _dialogueOpen && !IsBark())

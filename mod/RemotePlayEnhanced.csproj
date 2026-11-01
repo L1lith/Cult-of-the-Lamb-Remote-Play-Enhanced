@@ -31,4 +31,16 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- The desktop app installs the DLL it carries in
+       app/src-tauri/resources/bundle, not the game folder copy. Keeping that
+       bundle in step here stops "Install / repair" from putting an older build
+       back after a local compile. -->
+  <Target Name="CopyToAppBundle"
+          AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' And Exists('$(MSBuildThisFileDirectory)../app/src-tauri/resources/bundle/RemotePlayEnhanced')">
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFolder="$(MSBuildThisFileDirectory)../app/src-tauri/resources/bundle/RemotePlayEnhanced"
+          ContinueOnError="true" />
+  </Target>
+
 </Project>

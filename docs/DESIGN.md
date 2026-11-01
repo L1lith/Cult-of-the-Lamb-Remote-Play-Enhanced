@@ -354,6 +354,16 @@ Rules that keep it gone:
   begins and caching the culler instances per scene.
 - Diagnostics log text, not object graphs; `LogPresent`-style enumeration was
   removed from the two-second follower-UI snapshot.
+- `IntroSkipFeature` throttles its `FindObjectOfType` to 250 ms; it used to walk
+  the scene every frame until the menu controller appeared.
+- Logging is not free. `ModLog` used `File.AppendAllText`, an open/append/close
+  per line plus a `Debug.Log`. It now keeps a `StreamWriter` open and collapses a
+  message that repeats inside one second into a single count line, so a broken
+  per-frame branch costs one write per second instead of sixty.
+- The follower-UI "isPlaying fallback" also needed a `CoopActive()` guard: in
+  solo play `EnsureLocalDialogue` returns early without setting its flag, so the
+  branch re-armed and logged every frame for the whole conversation (176 lines
+  in two seconds in one session log).
 - Remaining one-second work is reflection reads of a handful of fields, and the
   land-purchase tick is a few float comparisons.
 
@@ -518,6 +528,9 @@ re-derive it.
 | `FindObjectOfType` costs a full scene traversal; eight boss types polled per second was the once-a-second stutter | Detection is now edge-triggered (scene handle, HUD read) instead of timer-driven |
 | `UIPauseMenuController` keeps its entries as `MMButton` fields (`_settingsButton`, `_saveButton`, ...) wired in `Start`, labels are `TMPro.TMP_Text`, cancel is `OnCancelButtonInput()` calling `Hide(false)` | A mod entry is a clone of one button; no prefab work needed |
 | The settings screen's tabs are five page components in one prefab | Adding a sixth tab means re-binding a whole cloned page, so the mod page lives in the pause menu instead |
+| `ModLog` opened and closed the log file per line | Any per-frame log path becomes per-frame file I/O; the writer is now kept open and repeats are collapsed |
+| `EnsureLocalDialogue` returns early without co-op, so the isPlaying fallback never latched | Guarded with `CoopActive()`; it used to log and retry at frame rate for a whole solo conversation |
+| The Tauri app deploys its **bundled** `RemotePlayEnhanced.dll` (`app/src-tauri/resources/bundle`), not the freshly built one | A stale bundle silently downgrades a local build on "Install / repair"; refresh the bundle after every local build |
 
 ## 14. Milestones
 

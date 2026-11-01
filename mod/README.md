@@ -207,6 +207,13 @@ Cancel closes the page rather than the pause menu. The feature is off when
 `[Features] InGameSettings` is false, and it disables itself if the pause menu
 fields it needs are missing.
 
+### Local build note
+
+`RemotePlayEnhanced.dll` is deployed by the desktop app from its bundled copy in
+`app/src-tauri/resources/bundle/RemotePlayEnhanced/`. After a local
+`dotnet build`, copy the new DLL there as well as into the game folder, or the
+app's *Install / repair* will put the older bundle back.
+
 ### Standalone loader
 
 `Bootstrap.dll` implements both Doorstop entry points:

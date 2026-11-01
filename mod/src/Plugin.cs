@@ -45,7 +45,9 @@ namespace RemotePlayEnhanced
 
             ModDirectory = ResolveModDirectory();
             Log = new ModLog(Path.Combine(ModDirectory, "RemotePlayEnhanced.log"));
-            Log.LogInfo(Name + " " + Version + " loading from " + ModDirectory);
+            Log.LogInfo(
+                Name + " " + Version + " loading from " + ModDirectory
+                + " (build " + BuildId() + ")");
 
             IntroSkipFeature.Install();
             TelemetryFeature.Install();
@@ -220,6 +222,26 @@ namespace RemotePlayEnhanced
             BulkTitheFeature.Shutdown();
             LandPurchaseFeature.Shutdown();
             ModSettingsMenuFeature.Shutdown();
+
+            if (Log != null)
+                Log.Shutdown();
+        }
+
+        /// <summary>
+        /// Short module id of the loaded assembly. It makes a stale DLL obvious in
+        /// the log, which matters because the desktop app deploys its own bundle.
+        /// </summary>
+        private static string BuildId()
+        {
+            try
+            {
+                Guid id = Assembly.GetExecutingAssembly().ManifestModule.ModuleVersionId;
+                return id.ToString("N").Substring(0, 8);
+            }
+            catch (Exception)
+            {
+                return "unknown";
+            }
         }
 
         private static string ResolveModDirectory()

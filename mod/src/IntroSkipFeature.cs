@@ -31,6 +31,7 @@ namespace RemotePlayEnhanced
         private static MonoBehaviour _instance;
         private static bool _skipped;
         private static float _firstSeen;
+        private static int _lastScan;
 
         internal static void Install()
         {
@@ -39,6 +40,7 @@ namespace RemotePlayEnhanced
             _instance = null;
             _skipped = false;
             _firstSeen = 0f;
+            _lastScan = 0;
 
             try
             {
@@ -93,6 +95,14 @@ namespace RemotePlayEnhanced
 
             if (_instance == null)
             {
+                // FindObjectOfType walks the scene; at frame rate that is a stall,
+                // and this runs until the menu controller exists.
+                int now = Environment.TickCount;
+                int sinceScan = unchecked(now - _lastScan);
+                if (sinceScan >= 0 && sinceScan < 250)
+                    return;
+                _lastScan = now;
+
                 _instance = UnityEngine.Object.FindObjectOfType(_loadMainMenuType)
                     as MonoBehaviour;
                 if (_instance == null)
