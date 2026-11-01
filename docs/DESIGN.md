@@ -437,7 +437,10 @@ the open pause menu.
 - `IsOpen` is evaluated against that instance every call
   (`!= null && gameObject.activeInHierarchy`), so a menu destroyed or hidden by
   another path can never leave the players frozen;
-- `PlayerFarming.Update` is skipped while it is open, for every player;
+- the three components that read gameplay input are skipped while it is open:
+  `PlayerFarming.Update` (attacks, abilities, state), `PlayerController.Update`
+  (walk, dodge, lunge -- movement is *not* in `PlayerFarming`) and
+  `Interactor.Update` (the interact button);
 - game time is pinned to 0 while it is open, saving the previous value and
   restoring it as soon as the menu is gone, so followers, production and
   anything else on scaled time stop too. The pin is applied inside the
@@ -603,6 +606,8 @@ re-derive it.
 | The game already ships a single affordability switch (`CheatConsole.BuildingsFree`, 14 readers) | Free mode sets the developers' own flag instead of patching each cost check, and adds a spend block on top |
 | The page clone was parented under the column it then hid | Instantiate into the column's parent so the clone is a sibling; a child clone is destroyed visually with its host |
 | Game code writes `Time.timeScale` after the mod's `Update`, so a once-per-frame pin was overwritten | Patch the setter with `Priority.First` and force 0 while the menu is live |
+| `PlayerFarming.Update` does not move the player | `PlayerController.Update` owns walking, dodging and lunging, and `Interactor.Update` polls the interact button; both are what the pause hold has to skip |
+| Explicit `Navigation` links with no targets left the settings page unusable | Use Unity's `Vertical` mode and disable every other selectable while the page is up |
 | An incremental `dotnet build` silently reused a stale assembly after file times drifted | Check that the startup log's build id changed, or build with `-t:Rebuild` |
 
 ## 14. Milestones

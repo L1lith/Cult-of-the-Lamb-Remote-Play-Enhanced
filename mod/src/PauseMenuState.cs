@@ -40,6 +40,7 @@ namespace RemotePlayEnhanced
         private static float _savedTimeScale = 1f;
         private static int _lastHoldLog;
         private static int _playerSkips;
+        private static int _deltaHits;
         private static MethodInfo _setStateForAllPlayers;
         private static bool _playersFrozen;
         private static float _openedAt;
@@ -63,6 +64,21 @@ namespace RemotePlayEnhanced
                 MethodInfo update = playerFarming == null
                     ? null
                     : AccessTools.Method(playerFarming, "Update");
+                // PlayerFarming.Update does not move anybody: the walk, dodge and
+                // lunge all live in PlayerController, which reads gameplay input
+                // itself. Both have to stand still.
+                Type controller = AccessTools.TypeByName("PlayerController");
+                MethodInfo controllerUpdate = controller == null
+                    ? null
+                    : AccessTools.Method(controller, "Update");
+
+                // Interact prompts are polled by the Interactor component, so the
+                // action button needs its own stop as well.
+                Type interactor = AccessTools.TypeByName("Interactor");
+                MethodInfo interactorUpdate = interactor == null
+                    ? null
+                    : AccessTools.Method(interactor, "Update");
+
                 MethodInfo onEnable = AccessTools.Method(_menuType, "OnEnable");
                 MethodInfo onHide = AccessTools.Method(_menuType, "OnHideStarted");
                 if (update == null || onEnable == null)
@@ -83,6 +99,18 @@ namespace RemotePlayEnhanced
                 _harmony.Patch(
                     update,
                     prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
+                if (controllerUpdate != null)
+                {
+                    _harmony.Patch(
+                        controllerUpdate,
+                        prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
+                }
+                if (interactorUpdate != null)
+                {
+                    _harmony.Patch(
+                        interactorUpdate,
+                        prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
+                }
 
                 MethodInfo playerFarmingType = AccessTools.Method(
                     playerFarming, "SetStateForAllPlayers",
@@ -123,7 +151,10 @@ namespace RemotePlayEnhanced
                 Plugin.Log.LogInfo(
                     "PauseState: " + Reason
                     + "; patches update=" + PatchCount(update)
+                    + " controller=" + PatchCount(controllerUpdate)
+                    + " interactor=" + PatchCount(interactorUpdate)
                     + " timeScale=" + PatchCount(setTimeScale)
+                    + " delta=" + PatchCount(getDeltaTime)
                     + " state=" + (_setStateForAllPlayers != null ? "yes" : "no"));
             }
             catch (Exception e)
@@ -273,6 +304,7 @@ namespace RemotePlayEnhanced
             if (Time.unscaledTime - _openedAt < 0.35f)
                 return;
 
+            _deltaHits++;
             __result = 0f;
         }
 
@@ -287,6 +319,7 @@ namespace RemotePlayEnhanced
             Plugin.Log.LogInfo(
                 "PauseState: holding the game; timeScale=" + Time.timeScale
                 + " skips=" + _playerSkips
+                + " deltas=" + _deltaHits
                 + " frozen=" + _playersFrozen);
         }
 

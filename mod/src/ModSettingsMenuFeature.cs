@@ -78,12 +78,9 @@ namespace RemotePlayEnhanced
         private static bool _loggedFailure;
         private static bool _loggedNoRows;
         private static bool _loggedPage;
+        private static bool _loggedNavigation;
         private static PropertyInfo _interactableProperty;
         private static FieldInfo _navModeField;
-        private static FieldInfo _navUpField;
-        private static FieldInfo _navDownField;
-        private static FieldInfo _navLeftField;
-        private static FieldInfo _navRightField;
         private static readonly List<KeyValuePair<Component, bool>> DisabledSelectables =
             new List<KeyValuePair<Component, bool>>(24);
         private static readonly List<Row> Rows = new List<Row>(14);
@@ -600,11 +597,13 @@ namespace RemotePlayEnhanced
         /// vanilla pause menu built them.
         /// </summary>
         /// <summary>
-        /// The page is a vertical list and nothing else may take the cursor. The
-        /// cloned buttons inherit the pause menu's own navigation, which points
-        /// at the side column (Discord and friends), so every row gets an
-        /// explicit up/down chain and no left/right neighbour. That is what
-        /// stopped the selection drifting off to the right.
+        /// The page is a vertical list, so every row asks Unity for vertical
+        /// navigation instead of the hand-built neighbour links the first attempt
+        /// used (those left the list with no reachable target at all). Vertical
+        /// mode ignores the pause menu's own left/right links -- the ones that led
+        /// to the Discord column -- and because every other selectable in the menu
+        /// is switched off while the page is up, the only candidates up and down
+        /// are the rows themselves.
         /// </summary>
         private static void ChainRows()
         {
@@ -613,46 +612,39 @@ namespace RemotePlayEnhanced
 
             if (_navModeField == null)
             {
-                Type navType = _navigationProperty.PropertyType;
-                _navModeField = navType.GetField("mode");
-                _navUpField = navType.GetField("selectOnUp");
-                _navDownField = navType.GetField("selectOnDown");
-                _navLeftField = navType.GetField("selectOnLeft");
-                _navRightField = navType.GetField("selectOnRight");
+                _navModeField = _navigationProperty.PropertyType.GetField("mode");
+                if (_navModeField == null)
+                    return;
             }
 
-            if (_navModeField == null)
-                return;
-
-            try
+            int applied = 0;
+            for (int i = 0; i < Rows.Count; i++)
             {
-                for (int i = 0; i < Rows.Count; i++)
-                {
-                    Component selectable = SelectableAt(i);
-                    if (selectable == null)
-                        continue;
+                Component selectable = SelectableAt(i);
+                if (selectable == null)
+                    continue;
 
+                try
+                {
                     object nav = _navigationProperty.GetValue(selectable, null);
                     _navModeField.SetValue(
-                        nav, Enum.ToObject(_navModeField.FieldType, 4)); // Explicit
-
-                    int up = i == 0 ? Rows.Count - 1 : i - 1;
-                    int down = i == Rows.Count - 1 ? 0 : i + 1;
-                    if (_navUpField != null)
-                        _navUpField.SetValue(nav, SelectableAt(up));
-                    if (_navDownField != null)
-                        _navDownField.SetValue(nav, SelectableAt(down));
-                    if (_navLeftField != null)
-                        _navLeftField.SetValue(nav, null);
-                    if (_navRightField != null)
-                        _navRightField.SetValue(nav, null);
-
+                        nav, Enum.ToObject(_navModeField.FieldType, 2)); // Vertical
                     _navigationProperty.SetValue(selectable, nav, null);
+                    applied++;
+                }
+                catch (Exception e)
+                {
+                    LogOnce(e);
                 }
             }
-            catch (Exception e)
+
+            if (!_loggedNavigation)
             {
-                LogOnce(e);
+                _loggedNavigation = true;
+                Plugin.Log.LogInfo(
+                    "InGameSettings: vertical navigation on " + applied
+                    + " rows; " + DisabledSelectables.Count
+                    + " other selectables disabled.");
             }
         }
 
