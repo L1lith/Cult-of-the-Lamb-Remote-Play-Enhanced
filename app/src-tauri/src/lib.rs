@@ -45,6 +45,12 @@ struct DeployResult {
     message: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UninstallResult {
+    message: String,
+}
+
 #[tauri::command(rename_all = "camelCase")]
 fn get_app_state(override_dir: Option<String>) -> DesktopState {
     let (game_dir, notice) = resolve_game_dir(override_dir);
@@ -136,6 +142,31 @@ fn deploy_mod(
             )
         },
     })
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn uninstall_mod(game_dir: String) -> Result<UninstallResult, String> {
+    let game_dir = PathBuf::from(game_dir);
+    if !game_dir.is_dir() {
+        return Err(format!("Game folder does not exist: {}", game_dir.display()));
+    }
+
+    let report = rpe_core::uninstall_bundle(&game_dir).map_err(|error| {
+        format!(
+            "Could not remove the mod from {}. Close the game and try again: {error}",
+            game_dir.display()
+        )
+    })?;
+
+    let message = if report.foreign_loader_kept {
+        "Removed RemotePlayEnhanced. Another loader was left in place, so this game may still start with that loader.".to_string()
+    } else if report.loader_removed || report.mod_removed {
+        "Removed the standalone loader and mod. Cult of the Lamb will launch vanilla again.".to_string()
+    } else {
+        "No RemotePlayEnhanced installation was found in that game folder.".to_string()
+    };
+
+    Ok(UninstallResult { message })
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -240,6 +271,7 @@ pub fn run() {
             get_app_state,
             save_config,
             deploy_mod,
+            uninstall_mod,
             launch_game,
             open_path
         ])

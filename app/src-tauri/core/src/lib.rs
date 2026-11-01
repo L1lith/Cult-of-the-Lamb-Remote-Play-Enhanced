@@ -58,6 +58,55 @@ pub fn read_capabilities(game_dir: &Path) -> Option<String> {
     fs::read_to_string(capabilities_path(game_dir)).ok()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UninstallReport {
+    pub mod_removed: bool,
+    pub loader_removed: bool,
+    pub foreign_loader_kept: bool,
+}
+
+/// Removes the standalone loader and the mod folder.
+///
+/// Only a loader that our marker/config identifies as ours is removed. A
+/// foreign `winhttp.dll` is left in place so uninstalling this mod never breaks
+/// another mod loader.
+pub fn uninstall_bundle(game_dir: &Path) -> io::Result<UninstallReport> {
+    if !game_dir.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Game folder does not exist: {}", game_dir.display()),
+        ));
+    }
+
+    let ours = loader_installed(game_dir) || loader_marker(game_dir);
+    let foreign_loader_kept = !ours && game_dir.join(LOADER_DLL).is_file();
+
+    let mod_path = mod_dir(game_dir);
+    let mod_removed = if mod_path.exists() {
+        fs::remove_dir_all(&mod_path)?;
+        true
+    } else {
+        false
+    };
+
+    let mut loader_removed = false;
+    if ours {
+        for name in [LOADER_DLL, DOORSTOP_CONFIG, DOORSTOP_VERSION] {
+            let path = game_dir.join(name);
+            if path.exists() {
+                fs::remove_file(&path)?;
+                loader_removed = true;
+            }
+        }
+    }
+
+    Ok(UninstallReport {
+        mod_removed,
+        loader_removed,
+        foreign_loader_kept,
+    })
+}
+
 /// Copies a prepared standalone bundle into the game folder.
 ///
 /// Bundle layout:
@@ -269,6 +318,42 @@ mod tests {
 
         let error = deploy_bundle(&game, &bundle, false).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn uninstall_removes_our_loader_and_mod() {
+        let root = temp_dir("uninstall");
+        let game = root.join("game");
+        let bundle = make_bundle(&root);
+        fs::create_dir_all(&game).unwrap();
+        deploy_bundle(&game, &bundle, false).unwrap();
+
+        let report = uninstall_bundle(&game).unwrap();
+        assert!(report.mod_removed);
+        assert!(report.loader_removed);
+        assert!(!report.foreign_loader_kept);
+        assert!(!loader_installed(&game));
+        assert!(!mod_installed(&game));
+        assert!(!game.join(LOADER_DLL).exists());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn uninstall_keeps_a_foreign_loader() {
+        let root = temp_dir("uninstall-foreign");
+        let game = root.join("game");
+        fs::create_dir_all(mod_dir(&game)).unwrap();
+        fs::write(mod_dir(&game).join(MOD_DLL), b"mod").unwrap();
+        fs::write(game.join(LOADER_DLL), b"other loader").unwrap();
+
+        let report = uninstall_bundle(&game).unwrap();
+        assert!(report.mod_removed);
+        assert!(!report.loader_removed);
+        assert!(report.foreign_loader_kept);
+        assert_eq!(fs::read(game.join(LOADER_DLL)).unwrap(), b"other loader");
 
         let _ = fs::remove_dir_all(root);
     }

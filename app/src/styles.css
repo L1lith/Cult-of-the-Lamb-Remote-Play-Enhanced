@@ -231,6 +231,17 @@ h1 {
   color: var(--muted);
 }
 
+.button.danger {
+  border-color: rgba(224, 120, 120, 0.45);
+  background: rgba(150, 40, 40, 0.22);
+  color: #f0b4b4;
+}
+
+.button.danger:hover:not(:disabled) {
+  background: rgba(170, 48, 48, 0.3);
+  border-color: rgba(240, 150, 150, 0.55);
+}
+
 .link {
   border: 0;
   background: none;

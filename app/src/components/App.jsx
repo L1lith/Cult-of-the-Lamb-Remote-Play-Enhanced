@@ -19,6 +19,7 @@ import {
   launchGame,
   openPath,
   saveConfig,
+  uninstallMod,
 } from './../lib/bridge.js';
 
 const STATE_LABELS = {
@@ -90,6 +91,7 @@ export default function App() {
   const [overrideDir, setOverrideDir] = createSignal('');
   const [updateInfo, setUpdateInfo] = createSignal(null);
   const [loaderConflict, setLoaderConflict] = createSignal(false);
+  const [uninstallConfirm, setUninstallConfirm] = createSignal(false);
 
   const dirty = createMemo(() => formatModConfig(config()) !== savedText());
   const validation = createMemo(() => validateConfig(config()));
@@ -190,6 +192,26 @@ export default function App() {
       } else {
         setStatus({ kind: 'error', message });
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uninstall = async () => {
+    const state = appState();
+    if (!state?.gameDir) {
+      setStatus({ kind: 'error', message: 'Set the game folder first.' });
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const result = await uninstallMod(state.gameDir);
+      setUninstallConfirm(false);
+      setStatus({ kind: 'ok', message: result.message ?? 'Mod uninstalled.' });
+      await refresh(false);
+    } catch (error) {
+      setStatus({ kind: 'error', message: String(error) });
     } finally {
       setBusy(false);
     }
@@ -332,7 +354,38 @@ export default function App() {
               <button class="button ghost" onClick={updates} disabled={busy()}>
                 Check for app updates
               </button>
+              <Show when={appState()?.loaderInstalled || appState()?.modInstalled}>
+                <button
+                  class="button danger"
+                  onClick={() => setUninstallConfirm(true)}
+                  disabled={busy()}
+                >
+                  Uninstall mod
+                </button>
+              </Show>
             </div>
+
+            <Show when={uninstallConfirm()}>
+              <div class="warning">
+                <p>
+                  This removes RemotePlayEnhanced and the standalone Doorstop
+                  loader it installed. A different <code>winhttp.dll</code> loader
+                  is left untouched.
+                </p>
+                <div class="actions">
+                  <button class="button danger" onClick={uninstall} disabled={busy()}>
+                    Confirm uninstall
+                  </button>
+                  <button
+                    class="button ghost"
+                    onClick={() => setUninstallConfirm(false)}
+                    disabled={busy()}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </Show>
 
             <Show when={loaderConflict()}>
               <div class="warning">

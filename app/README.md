@@ -136,3 +136,10 @@ app/
     icons/             app icons
     resources/bundle/  loader + mod DLLs (assembled by CI/local)
 ```
+
+## Uninstall
+
+The desktop app has an **Uninstall mod** action. It removes the
+`RemotePlayEnhanced/` folder and the Doorstop loader files that this app
+installed, so the next launch is vanilla Cult of the Lamb. If another loader
+owns `winhttp.dll`, that file is left untouched.

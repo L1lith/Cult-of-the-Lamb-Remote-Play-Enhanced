@@ -50,6 +50,13 @@ export async function deployMod(gameDir, replaceLoader = false) {
   return invoke('deploy_mod', { gameDir, replaceLoader });
 }
 
+export async function uninstallMod(gameDir) {
+  if (!isTauri()) {
+    throw new Error('Uninstalling the mod requires the desktop app.');
+  }
+  return invoke('uninstall_mod', { gameDir });
+}
+
 export async function launchGame() {
   if (!isTauri()) {
     throw new Error('Launching the game requires the desktop app.');
