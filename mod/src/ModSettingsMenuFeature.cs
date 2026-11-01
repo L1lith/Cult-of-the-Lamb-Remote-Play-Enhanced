@@ -95,8 +95,9 @@ namespace RemotePlayEnhanced
         private static Component _styleImage;
         private static Component _styleText;
         private static object _styleColors;
-        private static FieldInfo _onConfirmField;
+        private static bool _confirmPatched;
         private static readonly List<Component> TabButtons = new List<Component>(6);
+        private static readonly List<Action> TabActions = new List<Action>(6);
         private static bool _loggedPage;
         private static readonly List<Row> Rows = new List<Row>(14);
 
@@ -187,9 +188,6 @@ namespace RemotePlayEnhanced
                     : navigationType.GetNestedType("Mode");
                 _navigationProperty = FindProperty(selectableType, "navigation");
                 _selectMethod = SafeMethod(selectableType, "Select", Type.EmptyTypes);
-                _onConfirmField = _mmButtonType == null
-                    ? null
-                    : _mmButtonType.GetField("OnConfirm");
 
                 _navigatorType = FindType("src.UINavigator.UINavigatorNew");
                 _mmSelectableType = FindType("src.UINavigator.IMMSelectable");
@@ -205,7 +203,6 @@ namespace RemotePlayEnhanced
                 Plugin.Log.LogInfo(
                     "InGameSettings: " + Reason
                     + "; mmButton=" + (_mmButtonType != null ? "yes" : "no")
-                    + " onConfirm=" + (_onConfirmField != null ? "yes" : "no")
                     + " navigator=" + (_navigatorType != null ? "yes" : "no"));
             }
             catch (Exception e)
@@ -354,6 +351,108 @@ namespace RemotePlayEnhanced
         /// runs its action, anything else is swallowed. This is the only call the
         /// vanilla handlers are bound to, so nothing can leak through.
         /// </summary>
+        /// <summary>
+        /// Guards the buttons' own confirm. Patched against the *live* component
+        /// type rather than a name: MMButton's confirm is its own sealed override,
+        /// and its OnConfirm field is not reachable by name.
+        /// </summary>
+        private static void EnsureConfirmPatched(Component settingsButton)
+        {
+            if (_confirmPatched || _harmony == null || settingsButton == null)
+                return;
+
+            _confirmPatched = true;
+
+            Type type = settingsButton.GetType();
+            while (type != null)
+            {
+                MethodInfo confirm;
+                try
+                {
+                    confirm = type.GetMethod(
+                        "TryPerformConfirmAction",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                }
+                catch (Exception)
+                {
+                    confirm = null;
+                }
+
+                if (confirm != null && Patch(confirm, "ConfirmPrefix", false))
+                {
+                    Plugin.Log.LogInfo("InGameSettings: confirm intercepted on " + type.Name);
+                    return;
+                }
+
+                type = type.BaseType;
+            }
+
+            Plugin.Log.LogWarning(
+                "InGameSettings: could not intercept confirm; rows will not respond.");
+        }
+
+        /// <summary>
+        /// Runs instead of a button's own confirm while the page is up: a row or
+        /// tab runs its action and nothing else can fire. Our rows are copies with
+        /// no handlers of their own, so this is what makes them work -- for the
+        /// cursor and for the controller alike.
+        /// </summary>
+        private static bool ConfirmPrefix(object __instance)
+        {
+            if (!Active || !_open)
+                return true;
+
+            Component selectable = __instance as Component;
+            if (selectable == null)
+                return true;
+
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                if (Rows[i].GameObject != selectable.gameObject)
+                    continue;
+
+                try
+                {
+                    if (Rows[i].Run != null)
+                        Rows[i].Run();
+                    RefreshLabels();
+                }
+                catch (Exception e)
+                {
+                    LogOnce(e);
+                }
+
+                return false;
+            }
+
+            for (int i = 0; i < TabButtons.Count; i++)
+            {
+                Component tab = TabButtons[i];
+                if (tab == null || tab.gameObject != selectable.gameObject)
+                    continue;
+
+                try
+                {
+                    if (i < TabActions.Count && TabActions[i] != null)
+                        TabActions[i]();
+                }
+                catch (Exception e)
+                {
+                    LogOnce(e);
+                }
+
+                return false;
+            }
+
+            return false;
+        }
+
+        private static void HidePostfix()
+        {
+            if (_open)
+                ResetState();
+        }
+
         private static void Inject(Component menu)
         {
             if (menu == null)
@@ -368,6 +467,7 @@ namespace RemotePlayEnhanced
                 return;
 
             _settingsButton = settings;
+            EnsureConfirmPatched(settings);
             _injectedLabel = "MOD SETTINGS";
 
             // The button can already exist: the menu was re-enabled, or the
@@ -732,11 +832,14 @@ namespace RemotePlayEnhanced
             for (int i = 0; i < count; i++)
             {
                 int tab = i;
-                GameObject button = MakeButton("RPE_Tab_" + i, () =>
+                Action tabAction = () =>
                 {
                     _tab = tab;
                     BuildPage();
-                });
+                };
+
+                GameObject button = MakeButton("RPE_Tab_" + i, tabAction);
+                TabActions.Add(tabAction);
 
                 RectTransform rect = (RectTransform)button.transform;
                 rect.anchorMin = new Vector2(0f, 1f);
@@ -784,42 +887,7 @@ namespace RemotePlayEnhanced
                 SetMember(button, "interactable", true);
             }
 
-            Subscribe(go, action);
             return go;
-        }
-
-        private static void Subscribe(GameObject go, Action action)
-        {
-            if (_onConfirmField == null || action == null || go == null)
-                return;
-
-            try
-            {
-                Component button = go.GetComponent(_mmButtonType)
-                                   ?? go.GetComponent(_buttonType);
-                if (button == null)
-                    return;
-
-                Delegate existing = _onConfirmField.GetValue(button) as Delegate;
-                Delegate added = Delegate.Combine(existing, new Action(() =>
-                {
-                    try
-                    {
-                        action();
-                    }
-                    catch (Exception e)
-                    {
-                        LogOnce(e);
-                    }
-
-                    RefreshLabels();
-                }));
-                _onConfirmField.SetValue(button, added);
-            }
-            catch (Exception e)
-            {
-                LogOnce(e);
-            }
         }
 
         private static void CopyMember(Component from, Component to, string name)
@@ -942,6 +1010,7 @@ namespace RemotePlayEnhanced
                 UnityEngine.Object.Destroy(tab.gameObject);
             }
             TabButtons.Clear();
+            TabActions.Clear();
         }
 
         private static void RefreshLabels()
