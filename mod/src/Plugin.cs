@@ -168,15 +168,26 @@ namespace RemotePlayEnhanced
 
             try
             {
-                if (Settings.EnableAutoHotJoin.Value)
+                PauseMenuState.Tick();
+
+                // Nothing the mod does on a key press or on a timer may act while
+                // the pause menu is up: the world is held at time scale 0 and the
+                // player update is skipped, and the mod has to match that.
+                bool paused = PauseMenuState.IsOpen;
+
+                if (Settings.EnableAutoHotJoin.Value && !paused)
                     FourPlayerFeature.Tick();
 
                 DialogueNoFreezeFeature.Tick(Settings);
                 LandPurchaseFeature.Tick();
                 ModSettingsMenuFeature.Tick();
 
-                if (Settings.EnableBulkTithes.Value && Settings.BulkTitheKey.Value.IsDown())
+                if (!paused
+                    && Settings.EnableBulkTithes.Value
+                    && Settings.BulkTitheKey.Value.IsDown())
+                {
                     BulkTitheFeature.Activate(Settings);
+                }
 
                 if (FourPlayerFeature.Resized != _lastReportedResized)
                 {

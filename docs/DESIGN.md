@@ -329,8 +329,9 @@ Consequences in co-op, and what the mod does about them:
   `GameManager.OnConversationEnd` makes — and logs it. A 60 s watchdog also
   releases the flags if the coroutine never finishes.
 
-Toggle: `[Features] CoopLandPurchase`, default on, exposed as "Co-op land
-purchases" in the app and as `coop-land-purchase` in `capabilities.json`.
+Toggle: `[Features] CoopLandPurchase`, default on, edited in the in-game
+`MOD SETTINGS` page (Co-op tab) and reported as `coop-land-purchase` in
+`capabilities.json`.
 
 ## 8.2 Polling budget
 
@@ -390,7 +391,12 @@ Instead the pause menu grows one entry:
   layout group carried no usable size or position.
 - Rows: a tab row that cycles on confirm, up to six option rows, and Back. If the
   menu runs out of buttons the tab is truncated and the log says so; if the page
-  ends up with no rows at all it closes itself and restores the vanilla menu. Four tabs: Co-op (the five feature toggles),
+  ends up with no rows at all it closes itself and restores the vanilla menu.
+- Content covers every setting the mod has: the five feature toggles plus
+  `RESET ALL TO DEFAULTS`, the six camera values, the dialogue exit radius and
+  the three tithe values. Numeric rows step through presets that wrap, so every
+  value is reachable with one button. `InGameSettings` itself is deliberately
+  not in the page -- switching it off from inside would remove the page. Four tabs: Co-op (the five feature toggles),
   Camera (six presets), Dialogue (exit radius) and Tithes (radius, cooldown,
   key).
 - Navigation is forced to `Selectable.Navigation.Mode.Automatic` on every row,
@@ -430,8 +436,13 @@ the open pause menu.
   (`!= null && gameObject.activeInHierarchy`), so a menu destroyed or hidden by
   another path can never leave the players frozen;
 - `PlayerFarming.Update` is skipped while it is open, for every player;
+- game time is pinned to 0 while it is open, saving the previous value and
+  restoring it as soon as the menu is gone, so followers, production and
+  anything else on scaled time stop too;
 - the follower-UI `Time.timeScale` prefix refuses to un-pause the world while it
-  is open.
+  is open;
+- the mod's own input and timer actions (auto hot-join, the bulk-tithe key) are
+  gated on `IsOpen`, so pressing a mod key cannot act behind the menu.
 
 Reported as `pause-holds-players` in `capabilities.json`.
 
@@ -470,23 +481,25 @@ Implemented in `app/` as a Tauri 2 shell with an Astro 5 + SolidJS frontend
 - **Game detection:** parses `steamapps/libraryfolders.vdf` from the usual
   Steam roots and Windows registry, checks both `steamapps` and `SteamApps`,
   and accepts a manual folder override.
-- **Config:** the app parses and rewrites the mod's config
-  (`RemotePlayEnhanced/config.cfg`) rather than adding a second JSON source of
-  truth. The UI model mirrors the same keys; unknown keys are reported before
-  saving.
+- **No settings screen:** every feature toggle and tuning value now lives in the
+  game (pause menu -> `MOD SETTINGS`), written straight to
+  `RemotePlayEnhanced/config.cfg`. The app installs, launches, shows the
+  capability report and uninstalls; it deliberately carries no config editor, so
+  there is one place to change the mod and no second source of truth. The Rust
+  core still parses and renders the same INI because its tests pin the file
+  format the mod writes.
 - **Deploy:** installs the standalone bundle: `winhttp.dll` and
   `doorstop_config.ini` at the game root, and `Bootstrap.dll`,
   `RemotePlayEnhanced.dll`, `0Harmony.dll` under `RemotePlayEnhanced/`. It
   refuses to overwrite a different `winhttp.dll` proxy.
-- **Feature toggles:** map 1:1 to config keys. The mod now refuses to install
-  split screen, dialogue patches or tithe resolution when the feature is off at
-  startup, so disabled means not applied rather than inert.
+- **Capability view:** per-feature state and reason, which is what a user needs
+  when the in-game page reports `unavailable`.
 - **Capabilities:** reads `capabilities.json` and shows active/degraded/
   unavailable plus the mod's reason.
 - **Launch:** opens `steam://rungameid/1313140`.
 - **Updates:** Tauri updater against the repository's `latest.json`.
-- **Browser demo:** `npm run dev` works without Rust, using localStorage for the
-  config; Tauri-only actions explain why they are unavailable.
+- **Browser demo:** `npm run dev` works without Rust; Tauri-only actions explain
+  why they are unavailable.
 
 ## 11. CI
 
@@ -556,6 +569,8 @@ re-derive it.
 | The Tauri app deploys its **bundled** `RemotePlayEnhanced.dll` (`app/src-tauri/resources/bundle`), not the freshly built one | A stale bundle silently downgrades a local build on "Install / repair"; refresh the bundle after every local build |
 | Rows instantiated from a button template rendered nowhere (an empty mod page) | Reuse the cloned vanilla buttons in place; layout comes from the prefab |
 | The pause menu sets no `Time.timeScale` itself; gameplay is held by input gating the co-op patches bypass | `PauseMenuState` skips `PlayerFarming.Update` while the live pause menu is active |
+| Skipping `PlayerFarming.Update` alone still let followers and world timers run | `PauseMenuState` also pins `Time.timeScale` to 0 while the menu is up and restores the saved value afterwards |
+| The app carried the only settings UI | Settings moved into the pause-menu page; the app now only installs, launches, reports and uninstalls |
 
 ## 14. Milestones
 
@@ -581,5 +596,7 @@ re-derive it.
     purchase is refused, and a watchdog releases anyone left in an interaction
     state. Validate in-game on the next play session.
 16. ✅ In-game mod settings: a MOD SETTINGS entry below Settings in the pause
-    menu, opening a cloned, four-tab page that writes config.cfg live. Needs
-    in-game layout feedback; `InGameSettings = false` disables it.
+    menu, opening a cloned, four-tab page that writes config.cfg live. It now
+    holds every setting, and the installer app's settings screen is gone.
+17. ✅ Pause holds the whole game: game time pinned to 0, player updates skipped
+    and mod hotkeys gated while the escape menu is open.

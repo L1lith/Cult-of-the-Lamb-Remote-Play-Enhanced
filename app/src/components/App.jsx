@@ -1,16 +1,9 @@
 import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
 
 import {
-  DEFAULT_CONFIG,
-  SCHEMA,
   capabilityCounts,
-  configFromText,
   featureLabel,
-  formatModConfig,
-  getPath,
   parseCapabilities,
-  setPath,
-  validateConfig,
 } from './../lib/config.js';
 import {
   checkForUpdates,
@@ -18,7 +11,6 @@ import {
   getAppState,
   launchGame,
   openPath,
-  saveConfig,
   uninstallMod,
 } from './../lib/bridge.js';
 
@@ -30,84 +22,24 @@ const STATE_LABELS = {
 
 const OVERRIDE_KEY = 'rpe.gameDirOverride';
 
-function Field(props) {
-  const field = () => props.field;
-  const value = () => getPath(props.config, field().path);
-
-  const onInput = (event) => {
-    const raw = event.currentTarget.value;
-    const parsed = field().type === 'int'
-      ? Number.parseInt(raw, 10)
-      : Number.parseFloat(raw);
-    props.onChange(Number.isNaN(parsed) ? field().default : parsed);
-  };
-
-  return (
-    <label class="field">
-      <span class="field-head">
-        <span>{field().label}</span>
-        <span class="field-value">{value()}</span>
-      </span>
-      <input
-        type="number"
-        min={field().min}
-        max={field().max}
-        step={field().step ?? 1}
-        value={value()}
-        onInput={onInput}
-      />
-      <span class="field-help">{field().help}</span>
-    </label>
-  );
-}
-
-function Toggle(props) {
-  return (
-    <button
-      type="button"
-      class={`toggle ${props.checked ? 'is-on' : ''}`}
-      role="switch"
-      aria-checked={props.checked}
-      onClick={() => props.onChange(!props.checked)}
-    >
-      <span class="toggle-knob" />
-      <span class="toggle-text">{props.checked ? 'On' : 'Off'}</span>
-    </button>
-  );
-}
-
 function StatusBadge(props) {
   return <span class={`badge ${props.state}`}>{STATE_LABELS[props.state] ?? props.state}</span>;
 }
 
 export default function App() {
   const [appState, setAppState] = createSignal(null);
-  const [config, setConfig] = createSignal(DEFAULT_CONFIG);
-  const [savedText, setSavedText] = createSignal(formatModConfig(DEFAULT_CONFIG));
   const [capabilities, setCapabilities] = createSignal(null);
   const [status, setStatus] = createSignal({ kind: 'idle', message: '' });
   const [busy, setBusy] = createSignal(false);
-  const [unknownKeys, setUnknownKeys] = createSignal([]);
   const [overrideDir, setOverrideDir] = createSignal('');
   const [updateInfo, setUpdateInfo] = createSignal(null);
   const [loaderConflict, setLoaderConflict] = createSignal(false);
   const [uninstallConfirm, setUninstallConfirm] = createSignal(false);
 
-  const dirty = createMemo(() => formatModConfig(config()) !== savedText());
-  const validation = createMemo(() => validateConfig(config()));
   const counts = createMemo(() => capabilityCounts(capabilities()));
-
-  const setField = (path, value) => {
-    setConfig((current) => setPath(current, path, value));
-    setStatus({ kind: 'idle', message: '' });
-  };
 
   const applyState = (state) => {
     setAppState(state);
-    const parsed = configFromText(state.configText ?? '');
-    setConfig(parsed.config);
-    setSavedText(formatModConfig(parsed.config));
-    setUnknownKeys(parsed.unknown);
     setCapabilities(parseCapabilities(state.capabilitiesText));
     if (state.notice) setStatus({ kind: 'error', message: state.notice });
   };
@@ -141,31 +73,6 @@ export default function App() {
     if (value) localStorage.setItem(OVERRIDE_KEY, value);
     else localStorage.removeItem(OVERRIDE_KEY);
     refresh();
-  };
-
-  const save = async () => {
-    if (!validation().ok) {
-      setStatus({ kind: 'error', message: 'Fix the highlighted settings before saving.' });
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const text = formatModConfig(config());
-      const result = await saveConfig(text, appState()?.gameDir ?? null);
-      setSavedText(text);
-      setUnknownKeys([]);
-      setStatus({ kind: 'ok', message: `Saved to ${result.path}` });
-    } catch (error) {
-      setStatus({ kind: 'error', message: String(error) });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const reset = () => {
-    setConfig(DEFAULT_CONFIG);
-    setStatus({ kind: 'idle', message: 'Defaults restored. Save to apply them.' });
   };
 
   const deploy = async (replaceLoader = false) => {
@@ -269,11 +176,6 @@ export default function App() {
       setBusy(false);
     }
   };
-
-  const features = SCHEMA.filter((field) => field.type === 'bool');
-  const cameraFields = SCHEMA.filter((field) => field.section === 'Camera');
-  const dialogueFields = SCHEMA.filter((field) => field.section === 'Dialogue');
-  const titheFields = SCHEMA.filter((field) => field.section === 'Tithes');
 
   return (
     <div class="app-shell">
@@ -438,33 +340,6 @@ export default function App() {
 
         <section class="card">
           <div class="card-head">
-            <h2>Features</h2>
-          </div>
-          <div class="feature-list">
-            <For each={features}>
-              {(field) => (
-                <div class="feature-row">
-                  <div>
-                    <strong>{field.label}</strong>
-                    <p>{field.help}</p>
-                  </div>
-                  <Toggle
-                    checked={getPath(config(), field.path)}
-                    onChange={(value) => setField(field.path, value)}
-                  />
-                </div>
-              )}
-            </For>
-          </div>
-          <p class="field-help">
-            Split screen, dialogue and tithe features switched off are not installed at
-            startup; auto hot-join simply stops filling free slots. Restart the game after
-            saving.
-          </p>
-        </section>
-
-        <section class="card">
-          <div class="card-head">
             <h2>Capability report</h2>
             <Show when={capabilities()?.ok}>
               <button class="button ghost" onClick={() => refresh(true)} disabled={busy()}>Refresh</button>
@@ -520,110 +395,17 @@ export default function App() {
 
         <section class="card">
           <div class="card-head">
-            <h2>Camera</h2>
+            <h2>Settings</h2>
           </div>
-          <div class="field-grid">
-            <For each={cameraFields}>
-              {(field) => (
-                <Field
-                  field={field}
-                  config={config()}
-                  onChange={(value) => setField(field.path, value)}
-                />
-              )}
-            </For>
-          </div>
-          <Show when={validation().errors.some((error) => error.path === 'camera.splitDistance')}>
-            <p class="error-text">Split distance must be greater than merge distance.</p>
-          </Show>
+          <p class="field-help">
+            Feature toggles and every tuning value now live in the game: pause with
+            Escape and choose <strong>MOD SETTINGS</strong> below Settings. Changes are
+            written to <code>config.cfg</code> immediately, so the installer app no
+            longer has a settings screen.
+          </p>
         </section>
-
-        <section class="card">
-          <div class="card-head">
-            <h2>Dialogue</h2>
-          </div>
-          <div class="field-grid">
-            <For each={dialogueFields}>
-              {(field) => (
-                <Field
-                  field={field}
-                  config={config()}
-                  onChange={(value) => setField(field.path, value)}
-                />
-              )}
-            </For>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-head">
-            <h2>Tithes</h2>
-          </div>
-          <div class="field-grid">
-            <For each={titheFields}>
-              {(field) => (
-                <Show
-                  when={field.type === 'string'}
-                  fallback={
-                    <Field
-                      field={field}
-                      config={config()}
-                      onChange={(value) => setField(field.path, value)}
-                    />
-                  }
-                >
-                  <label class="field">
-                    <span class="field-head">
-                      <span>{field.label}</span>
-                    </span>
-                    <input
-                      type="text"
-                      value={getPath(config(), field.path)}
-                      onInput={(event) => setField(field.path, event.currentTarget.value)}
-                    />
-                    <span class="field-help">{field.help}</span>
-                  </label>
-                </Show>
-              )}
-            </For>
-          </div>
-        </section>
-
-        <Show when={unknownKeys().length > 0}>
-          <section class="card span-2 warning-card">
-            <h2>Unknown config keys</h2>
-            <p>
-              The existing config contains keys this app does not understand. Saving will
-              replace the file and drop them.
-            </p>
-            <code>{unknownKeys().join(', ')}</code>
-          </section>
-        </Show>
       </main>
 
-      <footer class="save-bar">
-        <div>
-          <Show
-            when={dirty()}
-            fallback={<span class="saved-state">Saved</span>}
-          >
-            <span class="dirty-state">Unsaved changes</span>
-          </Show>
-          <Show when={!validation().ok}>
-            <span class="error-text"> · {validation().errors.length} setting(s) need attention</span>
-          </Show>
-        </div>
-        <div class="save-actions">
-          <button class="button ghost" onClick={reset} disabled={busy()}>Reset defaults</button>
-          <button
-            class="button primary"
-            onClick={save}
-            disabled={busy() || !validation().ok}
-          >
-            Save config
-          </button>
-        </div>
-      </footer>
     </div>
   );
 }

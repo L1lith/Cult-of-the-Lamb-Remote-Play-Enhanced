@@ -3,7 +3,8 @@
 A standalone *Cult of the Lamb* mod that turns the game's two-player local co-op
 into a **4-player, dynamic split-screen** experience, for ordinary couch co-op
 and **Steam Remote Play Together** alike, with a Tauri desktop app for
-installing, configuring and updating it.
+installing, updating and uninstalling it. The mod's settings live in the game's
+pause menu, not in the app.
 
 No BepInEx is used. The mod brings its own Doorstop 4.5 proxy,
 bootstrap and Harmony runtime. That also means it does **not** load BepInEx
@@ -92,7 +93,8 @@ Cult of the Lamb/
 | No dialogue freeze | Free movement during conversations; auto-exit when you walk away |
 | Bulk tithes | Collect every follower in radius at once; no doctrine requirement |
 | Co-op land purchases | Only the buyer is locked during the land reveal; the other players keep playing and the view stays full screen |
-| In-game mod settings | MOD SETTINGS entry below Settings in the pause menu, with tabs that write config.cfg live |
+| In-game mod settings | The only settings screen: MOD SETTINGS in the pause menu, every toggle and value inside, written to config.cfg live |
+| Pause holds everything | Game time pinned to 0, player updates skipped and mod hotkeys gated while the escape menu is open |
 
 COTLMP is **not** a dependency. If a `COTLMP` folder is present the mod disables
 its co-op patches so the two cannot fight over `CoopManager`.

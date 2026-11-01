@@ -403,6 +403,7 @@ namespace RemotePlayEnhanced
             AddToggle("Dialogue no-freeze", Plugin.Settings.EnableDialogueFree);
             AddToggle("Bulk tithes", Plugin.Settings.EnableBulkTithes);
             AddToggle("Co-op land purchases", Plugin.Settings.EnableCoopLandPurchase);
+            AddRow(() => "RESET ALL TO DEFAULTS", ResetToDefaults);
         }
 
         private static void BuildCameraPage()
@@ -478,6 +479,42 @@ namespace RemotePlayEnhanced
                     };
                     Persist(name + " = " + next);
                 });
+        }
+
+        /// <summary>
+        /// The installer app no longer edits the config, so the menu carries the
+        /// "back to defaults" path too.
+        /// </summary>
+        private static void ResetToDefaults()
+        {
+            try
+            {
+                ModConfig defaults = ModConfig.Defaults();
+                ModConfig live = Plugin.Settings;
+
+                live.EnableAutoHotJoin.Value = defaults.EnableAutoHotJoin.Value;
+                live.EnableSplitScreen.Value = defaults.EnableSplitScreen.Value;
+                live.EnableDialogueFree.Value = defaults.EnableDialogueFree.Value;
+                live.EnableBulkTithes.Value = defaults.EnableBulkTithes.Value;
+                live.EnableCoopLandPurchase.Value = defaults.EnableCoopLandPurchase.Value;
+                live.EnableInGameSettings.Value = defaults.EnableInGameSettings.Value;
+                live.MergeDistance.Value = defaults.MergeDistance.Value;
+                live.SplitDistance.Value = defaults.SplitDistance.Value;
+                live.CameraTransitionMs.Value = defaults.CameraTransitionMs.Value;
+                live.CameraStateDwellMs.Value = defaults.CameraStateDwellMs.Value;
+                live.CameraPadding.Value = defaults.CameraPadding.Value;
+                live.MaxSplitSize.Value = defaults.MaxSplitSize.Value;
+                live.DialogueExitRadius.Value = defaults.DialogueExitRadius.Value;
+                live.TitheRadius.Value = defaults.TitheRadius.Value;
+                live.BulkTitheKey.Value = defaults.BulkTitheKey.Value;
+                live.TitheCooldownSeconds.Value = defaults.TitheCooldownSeconds.Value;
+
+                Persist("all settings reset to defaults");
+            }
+            catch (Exception e)
+            {
+                LogOnce(e);
+            }
         }
 
         private static void AddRow(Func<string> label, Action action)

@@ -199,8 +199,18 @@ either convention changes, the feature reports `unavailable` and does nothing.
 The pause menu gains a `MOD SETTINGS` entry directly below the vanilla Settings
 button. It opens a page with four tabs — Co-op, Camera, Dialogue, Tithes — built
 from the pause menu's own cloned buttons, so it uses the game's font, spacing and
-selectables. Confirm on the tab row cycles to the next tab; every other row
-toggles a feature or steps a value through presets, and each change is written to
+selectables. It is the only settings screen: the installer app no longer edits
+the config.
+
+- Co-op: auto hot-join, dynamic split screen, dialogue no-freeze, bulk tithes,
+  co-op land purchases, and `RESET ALL TO DEFAULTS`.
+- Camera: merge and split distance, transition, layout dwell, padding, max split
+  size.
+- Dialogue: walk-away exit radius.
+- Tithes: radius, cooldown, collect key.
+
+Confirm on the tab row cycles to the next tab; every other row toggles a feature
+or steps a value through presets that wrap, and each change is written to
 `config.cfg` immediately.
 
 Cancel closes the page rather than the pause menu. The feature is off when
@@ -216,10 +226,12 @@ app's *Install / repair* will put the older bundle back.
 
 ### Pause menu
 
-While the escape menu is open every player is held still: `PauseMenuState` skips
-`PlayerFarming.Update` for the live pause menu instance and stops the follower-UI
-patch from forcing `Time.timeScale` back to 1. The check reads the live menu
-object rather than a flag, so a menu closed by any path releases the players.
+While the escape menu is open nothing in the game moves: `PauseMenuState` pins
+`Time.timeScale` to 0 (restoring the previous value afterwards), skips
+`PlayerFarming.Update`, stops the follower-UI patch from forcing time back to 1,
+and gates the mod's own key and timer actions such as bulk tithes and auto
+hot-join. The check reads the live menu object rather than a flag, so a menu
+closed by any path releases everything.
 
 ### Standalone loader
 

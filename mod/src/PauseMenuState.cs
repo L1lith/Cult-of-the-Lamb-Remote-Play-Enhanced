@@ -36,6 +36,8 @@ namespace RemotePlayEnhanced
         private static Harmony _harmony;
         private static Component _menu;
         private static Type _menuType;
+        private static bool _timeHeld;
+        private static float _savedTimeScale = 1f;
 
         internal static void Install()
         {
@@ -120,9 +122,56 @@ namespace RemotePlayEnhanced
                 _menu = null;
         }
 
+        /// <summary>
+        /// Called once per frame. Holds the world at a standstill while the menu
+        /// is up: game time is pinned to 0 (movement, followers, production and
+        /// anything else on scaled time stop) and the previous value is restored
+        /// as soon as the menu is gone, including when it was destroyed without
+        /// firing OnHideStarted.
+        /// </summary>
+        internal static void Tick()
+        {
+            if (!Active)
+                return;
+
+            bool open = IsOpen;
+
+            if (open)
+            {
+                if (!_timeHeld)
+                {
+                    _timeHeld = true;
+                    _savedTimeScale = Time.timeScale;
+                }
+
+                if (Time.timeScale != 0f)
+                    Time.timeScale = 0f;
+                return;
+            }
+
+            if (!_timeHeld)
+                return;
+
+            _timeHeld = false;
+            Time.timeScale = _savedTimeScale <= 0f ? 1f : _savedTimeScale;
+        }
+
         internal static void Shutdown()
         {
             _menu = null;
+
+            if (_timeHeld)
+            {
+                _timeHeld = false;
+                try
+                {
+                    Time.timeScale = _savedTimeScale <= 0f ? 1f : _savedTimeScale;
+                }
+                catch (Exception)
+                {
+                    // Shutting down; nothing useful left to do.
+                }
+            }
 
             if (_harmony != null)
             {
