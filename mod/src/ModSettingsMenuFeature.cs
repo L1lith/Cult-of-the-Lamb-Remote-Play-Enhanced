@@ -36,7 +36,7 @@ namespace RemotePlayEnhanced
 
         private static readonly string[] TabNames =
         {
-            "CO-OP", "CAMERA", "DIALOGUE", "TITHES",
+            "CO-OP", "CAMERA", "DIALOGUE", "TITHES", "CHEATS",
         };
 
         private static readonly float[] MergePresets = { 4f, 6f, 8f, 10f, 12f, 14f, 16f };
@@ -70,12 +70,32 @@ namespace RemotePlayEnhanced
         private static Component _injectedText;
         private static string _injectedLabel;
         private static Component _settingsButton;
-        private static readonly List<GameObject> RowButtons = new List<GameObject>(16);
         private static readonly List<string> OriginalTexts = new List<string>(16);
-        private static int _rowCursor;
 
         private static bool _loggedFailure;
-        private static bool _loggedNoRows;
+        private const float PanelWidth = 820f;
+        private const float RowHeight = 58f;
+        private const float TabHeight = 44f;
+        private const float TabGap = 8f;
+        private const float Padding = 16f;
+
+        private static GameObject _panel;
+        private static Type _rectType;
+        private static Type _imageType;
+        private static Type _tmpType;
+        private static Type _mmButtonType;
+        private static Type _colorBlockType;
+        private static Type _transitionType;
+        private static Type _navigationModeType;
+        private static PropertyInfo _navigationProperty;
+        private static Type _playerFarmingType;
+        private static PropertyInfo _playerFarmingInstance;
+        private static object _localPlayer;
+        private static Component _styleImage;
+        private static Component _styleText;
+        private static object _styleColors;
+        private static FieldInfo _onConfirmField;
+        private static readonly List<Component> TabButtons = new List<Component>(6);
         private static bool _loggedPage;
         private static readonly List<Row> Rows = new List<Row>(14);
 
@@ -148,27 +168,33 @@ namespace RemotePlayEnhanced
                 Patch(onEnable, "OnEnablePostfix", true);
                 Patch(onCancel, "OnCancelPrefix", false);
 
-                // The menu's buttons do not use Button.onClick at all: their
-                // actions are bound to MMSelectable.OnConfirm, fired through
-                // TryPerformConfirmAction, and MMButton seals its own override.
-                string[] selectableNames =
-                {
-                    "Lamb.UI.MMSelectable",
-                    "Lamb.UI.MMButton",
-                    "Lamb.UI.MMSelectable_Toggle",
-                    "Lamb.UI.MMSelectable_Slider",
-                    "Lamb.UI.MMSelectable_Dropdown",
-                    "Lamb.UI.MMSelectable_HorizontalSelector",
-                };
+                // Rows are our own components: an Image for the plate, the game's
+                // MMButton for native navigation/confirm, and a TMP label. Only the
+                // look is copied from the menu, never its behaviour.
+                _rectType = FindType("UnityEngine.RectTransform");
+                _imageType = FindType("UnityEngine.UI.Image");
+                _tmpType = FindType("TMPro.TextMeshProUGUI") ?? FindType("TMPro.TMP_Text");
+                _mmButtonType = FindType("MMButton") ?? FindType("Lamb.UI.MMButton");
+                _colorBlockType = FindType("UnityEngine.UI.ColorBlock");
+                Type selectableType = FindType("UnityEngine.UI.Selectable");
+                _transitionType = selectableType == null
+                    ? null
+                    : selectableType.GetNestedType("Transition");
+                Type navigationType = FindType("UnityEngine.UI.Navigation");
+                _navigationModeType = navigationType == null
+                    ? null
+                    : navigationType.GetNestedType("Mode");
+                _navigationProperty = FindProperty(selectableType, "navigation");
+                _selectMethod = SafeMethod(selectableType, "Select", Type.EmptyTypes);
+                _onConfirmField = _mmButtonType == null
+                    ? null
+                    : _mmButtonType.GetField("OnConfirm");
 
-                int confirmPatched = 0;
-                foreach (string name in selectableNames)
-                {
-                    MethodInfo confirm = SafeMethod(
-                        FindType(name), "TryPerformConfirmAction", null);
-                    if (confirm != null && Patch(confirm, "ConfirmPrefix", false))
-                        confirmPatched++;
-                }
+                _navigatorType = FindType("src.UINavigator.UINavigatorNew");
+                _mmSelectableType = FindType("src.UINavigator.IMMSelectable");
+                _changeSelection = SafeMethod(_navigatorType, "ChangeSelection", null);
+                _playerFarmingType = FindType("PlayerFarming");
+                _playerFarmingInstance = FindProperty(_playerFarmingType, "Instance");
 
                 Type menuBase = FindType("Lamb.UI.UIMenuBase");
                 Patch(SafeMethod(menuBase, "Hide", null), "HidePostfix", true);
@@ -177,9 +203,9 @@ namespace RemotePlayEnhanced
                 Reason = "mod settings entry in the pause menu";
                 Plugin.Log.LogInfo(
                     "InGameSettings: " + Reason
-                    + "; confirms=" + confirmPatched
-                    + " navigator=" + (_navigatorType != null ? "yes" : "no")
-                    + " select=" + (_selectMethod != null ? "yes" : "no"));
+                    + "; mmButton=" + (_mmButtonType != null ? "yes" : "no")
+                    + " onConfirm=" + (_onConfirmField != null ? "yes" : "no")
+                    + " navigator=" + (_navigatorType != null ? "yes" : "no"));
             }
             catch (Exception e)
             {
@@ -327,39 +353,6 @@ namespace RemotePlayEnhanced
         /// runs its action, anything else is swallowed. This is the only call the
         /// vanilla handlers are bound to, so nothing can leak through.
         /// </summary>
-        private static bool ConfirmPrefix(object __instance)
-        {
-            if (!Active || !_open)
-                return true;
-
-            Component selectable = __instance as Component;
-            if (selectable == null)
-                return true;
-
-            for (int i = 0; i < Rows.Count; i++)
-            {
-                if (Rows[i].GameObject != selectable.gameObject)
-                    continue;
-
-                try
-                {
-                    if (Rows[i].Run != null)
-                        Rows[i].Run();
-                    RefreshLabels();
-                }
-                catch (Exception e)
-                {
-                    LogOnce(e);
-                }
-
-                return false;
-            }
-
-            return false;
-        }
-
-        // --------------------------------------------------------- injection
-
         private static void Inject(Component menu)
         {
             if (menu == null)
@@ -409,18 +402,40 @@ namespace RemotePlayEnhanced
         {
             try
             {
-                if (_open)
+                if (_open || _settingsButton == null)
                     return;
 
-                if (_settingsButton == null)
-                    return;
-
-                Transform column = _settingsButton.transform.parent;
-                if (column == null || !CollectRows(column.gameObject))
+                if (_rectType == null || _imageType == null || _tmpType == null
+                    || _mmButtonType == null)
                 {
-                    ResetState();
+                    Plugin.Log.LogWarning(
+                        "InGameSettings: UI types missing; leaving the menu alone.");
                     return;
                 }
+
+                Component canvas = _settingsButton.GetComponentInParent(FindType("UnityEngine.Canvas"));
+                if (canvas == null)
+                {
+                    Plugin.Log.LogWarning("InGameSettings: no canvas above the pause menu.");
+                    return;
+                }
+
+                // Style donors: the menu's own button graphics and label.
+                _styleImage = _settingsButton.GetComponent(_imageType);
+                _styleText = FindText(_settingsButton.gameObject);
+                PropertyInfo colorProperty = FindProperty(_mmButtonType, "colors");
+                _styleColors = colorProperty == null
+                    ? null
+                    : colorProperty.GetValue(_settingsButton, null);
+                if (_styleText == null)
+                {
+                    Plugin.Log.LogWarning("InGameSettings: no label to copy a font from.");
+                    return;
+                }
+
+                _panel = BuildPanel(canvas.transform);
+                if (_panel == null)
+                    return;
 
                 _open = true;
                 _tab = 0;
@@ -433,13 +448,36 @@ namespace RemotePlayEnhanced
             }
         }
 
+        private static GameObject BuildPanel(Transform canvas)
+        {
+            GameObject panel = new GameObject("RPE_ModSettingsPanel", _rectType);
+            RectTransform rect = (RectTransform)panel.transform;
+            rect.SetParent(canvas, false);
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(0f, 1f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(70f, -70f);
+            rect.sizeDelta = new Vector2(PanelWidth, 560f);
+
+            Type raycaster = FindType("UnityEngine.UI.GraphicRaycaster");
+            if (raycaster != null)
+                panel.AddComponent(raycaster);
+
+            panel.SetActive(true);
+            return panel;
+        }
+
         private static void ClosePanel()
         {
             if (!_open)
                 return;
 
             _open = false;
-            RestoreRows();
+            HideRows();
+
+            if (_panel != null)
+                UnityEngine.Object.Destroy(_panel);
+            _panel = null;
 
             Select(_settingsButton == null ? null : _settingsButton.gameObject);
         }
@@ -447,17 +485,20 @@ namespace RemotePlayEnhanced
         private static void ResetState()
         {
             _open = false;
-            RestoreRows();
+            HideRows();
+
+            if (_panel != null)
+                UnityEngine.Object.Destroy(_panel);
+            _panel = null;
         }
 
         private static void BuildPage()
         {
-            if (RowButtons.Count == 0)
+            if (_panel == null)
                 return;
 
             HideRows();
-
-            AddRow(() => "PAGE: " + TabNames[_tab] + "   -   press to change", CycleTab);
+            BuildTabs();
 
             switch (_tab)
             {
@@ -470,12 +511,16 @@ namespace RemotePlayEnhanced
                 case 2:
                     BuildDialoguePage();
                     break;
-                default:
+                case 3:
                     BuildTithePage();
+                    break;
+                default:
+                    BuildCheatsPage();
                     break;
             }
 
             AddRow(() => "BACK", ClosePanel);
+            ResizePanel();
 
             if (Rows.Count == 0)
             {
@@ -487,12 +532,14 @@ namespace RemotePlayEnhanced
                 return;
             }
 
+            ChainRows();
+
             if (!_loggedPage)
             {
                 _loggedPage = true;
                 Plugin.Log.LogInfo(
-                    "InGameSettings: page open with " + RowButtons.Count
-                    + " cloned rows; showing " + Rows.Count + ".");
+                    "InGameSettings: page built " + Rows.Count + " rows and "
+                    + TabButtons.Count + " tabs.");
             }
 
             Select(Rows[0].GameObject);
@@ -505,7 +552,6 @@ namespace RemotePlayEnhanced
             AddToggle("Dialogue no-freeze", Plugin.Settings.EnableDialogueFree);
             AddToggle("Bulk tithes", Plugin.Settings.EnableBulkTithes);
             AddToggle("Co-op land purchases", Plugin.Settings.EnableCoopLandPurchase);
-            AddToggle("Everything is free", Plugin.Settings.FreeEverything);
             AddRow(() => "RESET ALL TO DEFAULTS", ResetToDefaults);
         }
 
@@ -522,6 +568,11 @@ namespace RemotePlayEnhanced
         private static void BuildDialoguePage()
         {
             AddFloatCycle("Exit radius", Plugin.Settings.DialogueExitRadius, ExitRadiusPresets);
+        }
+
+        private static void BuildCheatsPage()
+        {
+            AddToggle("Everything is free", Plugin.Settings.FreeEverything);
         }
 
         private static void BuildTithePage()
@@ -623,23 +674,21 @@ namespace RemotePlayEnhanced
 
         private static void AddRow(Func<string> label, Action action)
         {
-            if (_rowCursor >= RowButtons.Count)
-            {
-                if (!_loggedNoRows)
-                {
-                    _loggedNoRows = true;
-                    Plugin.Log.LogWarning(
-                        "InGameSettings: this pause menu has only " + RowButtons.Count
-                        + " buttons; the tab is truncated.");
-                }
-                return;
-            }
-
-            GameObject row = RowButtons[_rowCursor++];
-            if (row == null)
+            if (_panel == null)
                 return;
 
-            row.SetActive(true);
+            int index = Rows.Count;
+            GameObject row = MakeButton("RPE_Row_" + index, action);
+
+            RectTransform rect = (RectTransform)row.transform;
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.offsetMin = new Vector2(Padding, 0f);
+            rect.offsetMax = new Vector2(-Padding, 0f);
+            rect.sizeDelta = new Vector2(rect.sizeDelta.x, RowHeight - 6f);
+            rect.anchoredPosition = new Vector2(
+                0f, -(Padding + TabHeight + TabGap + index * RowHeight));
 
             Component text = FindText(row);
             SetText(text, label());
@@ -653,84 +702,263 @@ namespace RemotePlayEnhanced
             });
         }
 
+        private static void BuildTabs()
+        {
+            int count = TabNames.Length;
+            float width = (PanelWidth - Padding * 2f - TabGap * (count - 1)) / count;
+
+            for (int i = 0; i < count; i++)
+            {
+                int tab = i;
+                GameObject button = MakeButton("RPE_Tab_" + i, () =>
+                {
+                    _tab = tab;
+                    BuildPage();
+                });
+
+                RectTransform rect = (RectTransform)button.transform;
+                rect.anchorMin = new Vector2(0f, 1f);
+                rect.anchorMax = new Vector2(0f, 1f);
+                rect.pivot = new Vector2(0f, 1f);
+                rect.sizeDelta = new Vector2(width, TabHeight);
+                rect.anchoredPosition = new Vector2(
+                    Padding + i * (width + TabGap), -Padding);
+
+                Component tabText = FindText(button);
+                SetText(tabText, i == _tab ? "[ " + TabNames[i] + " ]" : TabNames[i]);
+                SetMember(tabText, "fontSize", 22f);
+                SetMember(tabText, "enableWordWrapping", false);
+
+                TabButtons.Add(button.GetComponent(_mmButtonType));
+            }
+        }
+
         /// <summary>
-        /// Reset the page to a clean slate: hide every button so AddRow can hand
-        /// them out from the top.
+        /// One row, built from scratch: our Image, our MMButton, our TMP label.
+        /// The look (sprite, colour block, font, material) is copied from the
+        /// menu's own button; nothing about its behaviour is reused, so no vanilla
+        /// handler can ever fire from this page.
         /// </summary>
+        private static GameObject MakeButton(string name, Action action)
+        {
+            GameObject go = new GameObject(
+                name, _rectType, _imageType, _mmButtonType);
+            go.SetActive(true);
+            RectTransform rect = (RectTransform)go.transform;
+            rect.SetParent(_panel.transform, false);
+
+            Component image = go.GetComponent(_imageType);
+            if (image != null && _styleImage != null)
+            {
+                CopyMember(_styleImage, image, "sprite");
+                CopyMember(_styleImage, image, "material");
+                CopyMember(_styleImage, image, "type");
+                CopyMember(_styleImage, image, "pixelsPerUnitMultiplier");
+                CopyMember(_styleImage, image, "color");
+            }
+            SetMember(image, "raycastTarget", true);
+
+            BuildLabel(go.transform);
+
+            Component button = go.GetComponent(_mmButtonType);
+            if (button != null)
+            {
+                SetMember(button, "targetGraphic", image);
+                if (_transitionType != null)
+                    SetMember(button, "transition", Enum.ToObject(_transitionType, 1));
+                if (_styleColors != null && _colorBlockType != null)
+                    SetMember(button, "colors", _styleColors);
+                SetMember(button, "Confirmable", true);
+                SetMember(button, "interactable", true);
+
+                object player = LocalPlayer();
+                if (player != null)
+                    SetMember(button, "playerFarming", player);
+
+                Subscribe(button, action);
+            }
+
+            return go;
+        }
+
+        private static void BuildLabel(Transform parent)
+        {
+            GameObject go = new GameObject("Text", _rectType, _tmpType);
+            RectTransform rect = (RectTransform)go.transform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(16f, 0f);
+            rect.offsetMax = new Vector2(-16f, 0f);
+
+            Component text = go.GetComponent(_tmpType);
+            if (_styleText != null)
+            {
+                CopyMember(_styleText, text, "font");
+                CopyMember(_styleText, text, "fontSharedMaterial");
+                CopyMember(_styleText, text, "fontSize");
+                CopyMember(_styleText, text, "color");
+                CopyMember(_styleText, text, "alignment");
+            }
+            SetMember(text, "raycastTarget", false);
+            SetMember(text, "enableWordWrapping", false);
+            go.SetActive(true);
+        }
+
+        /// <summary>
+        /// Confirmation for our buttons goes through the game's own
+        /// MMButton.OnConfirm, which is what the navigator fires -- the same path
+        /// the vanilla entries use, but with an empty subscriber list.
+        /// </summary>
+        private static void Subscribe(Component button, Action action)
+        {
+            if (_onConfirmField == null || action == null)
+                return;
+
+            try
+            {
+                Delegate existing = _onConfirmField.GetValue(button) as Delegate;
+                Delegate added = Delegate.Combine(existing, new Action(() =>
+                {
+                    try
+                    {
+                        action();
+                    }
+                    catch (Exception e)
+                    {
+                        LogOnce(e);
+                    }
+
+                    RefreshLabels();
+                }));
+                _onConfirmField.SetValue(button, added);
+            }
+            catch (Exception e)
+            {
+                LogOnce(e);
+            }
+        }
+
+        private static void CopyMember(Component from, Component to, string name)
+        {
+            if (from == null || to == null)
+                return;
+
+            try
+            {
+                PropertyInfo source = from.GetType().GetProperty(name);
+                PropertyInfo target = to.GetType().GetProperty(name);
+                if (source == null || target == null || !target.CanWrite)
+                    return;
+
+                target.SetValue(to, source.GetValue(from, null), null);
+            }
+            catch (Exception)
+            {
+                // Presentation only.
+            }
+        }
+
+        private static void ResizePanel()
+        {
+            if (_panel == null)
+                return;
+
+            float height = Padding * 2f + TabHeight + TabGap
+                           + Rows.Count * RowHeight + 8f;
+            RectTransform rect = (RectTransform)_panel.transform;
+            rect.sizeDelta = new Vector2(PanelWidth, height);
+        }
+
+        /// <summary>
+        /// Navigation we own end to end: left/right walks the tab strip, down
+        /// enters the list, up from the first row returns to the current tab.
+        /// </summary>
+        private static void ChainRows()
+        {
+            int tabs = TabButtons.Count;
+            for (int i = 0; i < tabs; i++)
+            {
+                Link(
+                    TabButtons[i],
+                    TabButtons[(i - 1 + tabs) % tabs],
+                    RowButtonAt(0),
+                    TabButtons[(i + 1) % tabs],
+                    null);
+            }
+
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                Component up = i == 0 ? TabAt(_tab) : RowButtonAt(i - 1);
+                Component down = RowButtonAt(i == Rows.Count - 1 ? 0 : i + 1);
+                Link(RowButtonAt(i), null, down, null, up);
+            }
+        }
+
+        private static Component RowButtonAt(int index)
+        {
+            if (index < 0 || index >= Rows.Count)
+                return null;
+
+            GameObject row = Rows[index].GameObject;
+            return row == null ? null : row.GetComponent(_mmButtonType);
+        }
+
+        private static Component TabAt(int index)
+        {
+            return index < 0 || index >= TabButtons.Count ? null : TabButtons[index];
+        }
+
+        private static void Link(
+            Component selectable,
+            Component left,
+            Component down,
+            Component right,
+            Component up)
+        {
+            if (selectable == null || _navigationProperty == null)
+                return;
+
+            try
+            {
+                object nav = Activator.CreateInstance(_navigationProperty.PropertyType);
+                FieldInfo mode = nav.GetType().GetField("mode");
+                if (mode != null)
+                    mode.SetValue(nav, Enum.ToObject(mode.FieldType, 4)); // Explicit
+
+                SetField(nav, "selectOnUp", up);
+                SetField(nav, "selectOnDown", down);
+                SetField(nav, "selectOnLeft", left);
+                SetField(nav, "selectOnRight", right);
+                _navigationProperty.SetValue(selectable, nav, null);
+            }
+            catch (Exception e)
+            {
+                LogOnce(e);
+            }
+        }
+
         private static void HideRows()
         {
-            Rows.Clear();
-            _rowCursor = 0;
-
-            for (int i = 0; i < RowButtons.Count; i++)
+            for (int i = 0; i < Rows.Count; i++)
             {
-                if (RowButtons[i] != null)
-                    RowButtons[i].SetActive(false);
+                if (Rows[i].GameObject != null)
+                {
+                    Rows[i].GameObject.SetActive(false);
+                    UnityEngine.Object.Destroy(Rows[i].GameObject);
+                }
             }
-        }
-
-        /// <summary>
-        /// The pause menu's own buttons in sibling order, with their labels kept so
-        /// the menu can be handed back exactly as it was. Using the real buttons is
-        /// what gives the page the menu's layout, highlight animation and
-        /// navigation -- there is no clone to mis-position and no cursor to trap.
-        /// </summary>
-        private static bool CollectRows(GameObject column)
-        {
             Rows.Clear();
-            RowButtons.Clear();
-            OriginalTexts.Clear();
-            _rowCursor = 0;
 
-            if (_buttonType == null)
-                return false;
-
-            Component[] buttons = column.GetComponentsInChildren(_buttonType, true);
-            for (int i = 0; i < buttons.Length; i++)
+            for (int i = 0; i < TabButtons.Count; i++)
             {
-                Component button = buttons[i];
-                if (button == null)
+                Component tab = TabButtons[i];
+                if (tab == null)
                     continue;
-
-                RowButtons.Add(button.gameObject);
-                OriginalTexts.Add(ReadText(FindText(button.gameObject)));
+                tab.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(tab.gameObject);
             }
-
-            if (RowButtons.Count < 3)
-            {
-                Plugin.Log.LogWarning(
-                    "InGameSettings: only " + RowButtons.Count
-                    + " buttons in the pause menu; the page needs at least 3.");
-                RowButtons.Clear();
-                OriginalTexts.Clear();
-                return false;
-            }
-
-            return true;
-        }
-
-        /// <summary>
-        /// Put the pause menu back: every button visible again with its own label.
-        /// Nothing else about them is ever touched, so the vanilla handlers still
-        /// work and no page state survives.
-        /// </summary>
-        private static void RestoreRows()
-        {
-            for (int i = 0; i < RowButtons.Count; i++)
-            {
-                GameObject row = RowButtons[i];
-                if (row == null)
-                    continue;
-
-                if (i < OriginalTexts.Count)
-                    SetText(FindText(row), OriginalTexts[i]);
-                row.SetActive(true);
-            }
-
-            Rows.Clear();
-            RowButtons.Clear();
-            OriginalTexts.Clear();
-            _rowCursor = 0;
+            TabButtons.Clear();
         }
 
         private static void RefreshLabels()
@@ -986,6 +1214,76 @@ namespace RemotePlayEnhanced
             }
 
             Active = false;
+        }
+
+        private static void SetMember(Component target, string name, object value)
+        {
+            if (target == null)
+                return;
+
+            try
+            {
+                PropertyInfo property = target.GetType().GetProperty(name);
+                if (property != null && property.CanWrite)
+                    property.SetValue(target, value, null);
+            }
+            catch (Exception)
+            {
+                // Presentation only.
+            }
+        }
+
+        private static void SetField(object target, string name, object value)
+        {
+            if (target == null)
+                return;
+
+            try
+            {
+                FieldInfo field = target.GetType().GetField(name);
+                if (field != null)
+                    field.SetValue(target, value);
+            }
+            catch (Exception)
+            {
+                // Presentation only.
+            }
+        }
+
+        private static object LocalPlayer()
+        {
+            if (_localPlayer is Component existing && existing)
+                return _localPlayer;
+
+            _localPlayer = null;
+            try
+            {
+                _localPlayer = _playerFarmingInstance == null
+                    ? null
+                    : _playerFarmingInstance.GetValue(null, null);
+            }
+            catch (Exception)
+            {
+                _localPlayer = null;
+            }
+
+            if (_localPlayer == null && _playerFarmingType != null)
+            {
+                try
+                {
+                    FieldInfo players = FindField(_playerFarmingType, "players");
+                    System.Collections.IList list =
+                        players == null ? null : players.GetValue(null) as System.Collections.IList;
+                    if (list != null && list.Count > 0)
+                        _localPlayer = list[0];
+                }
+                catch (Exception)
+                {
+                    // Leave it null.
+                }
+            }
+
+            return _localPlayer;
         }
 
         private static void LogOnce(Exception e)
