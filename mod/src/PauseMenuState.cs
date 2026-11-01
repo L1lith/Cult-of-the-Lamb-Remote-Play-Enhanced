@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -43,6 +44,13 @@ namespace RemotePlayEnhanced
         private static int _patchFailures;
         private static MethodInfo _setStateForAllPlayers;
         private static bool _playersFrozen;
+        private static FieldInfo _playersField;
+        private static PropertyInfo _controllerProperty;
+        private static Type _rigidbodyType;
+        private static FieldInfo _speedField;
+        private static FieldInfo _xDirField;
+        private static FieldInfo _yDirField;
+        private static FieldInfo _forceDirField;
         private static float _openedAt;
 
         internal static void Install()
@@ -93,9 +101,34 @@ namespace RemotePlayEnhanced
 
                 if (playerFarming != null)
                 {
-                    _setStateForAllPlayers = AccessTools.Method(
-                        playerFarming, "SetStateForAllPlayers",
-                        new[] { typeof(int), typeof(bool), playerFarming });
+                    // Match by name and arity: the parameter list differs between
+                    // builds, and the exact-signature lookup silently missed.
+                    foreach (MethodInfo candidate in playerFarming.GetMethods(
+                                 BindingFlags.Public | BindingFlags.Static))
+                    {
+                        if (candidate.Name == "SetStateForAllPlayers"
+                            && candidate.GetParameters().Length == 3)
+                        {
+                            _setStateForAllPlayers = candidate;
+                            break;
+                        }
+                    }
+
+                    _playersField = AccessTools.Field(playerFarming, "players");
+                    _controllerProperty = AccessTools.Property(
+                        playerFarming, "playerController");
+                }
+
+                // Residual motion: the controller keeps a direction and a speed, and
+                // a physics body keeps its velocity, so skipping Update alone leaves
+                // the player gliding on with whatever was already applied.
+                _rigidbodyType = AccessTools.TypeByName("UnityEngine.Rigidbody2D");
+                if (controller != null)
+                {
+                    _speedField = AccessTools.Field(controller, "speed");
+                    _xDirField = AccessTools.Field(controller, "xDir");
+                    _yDirField = AccessTools.Field(controller, "yDir");
+                    _forceDirField = AccessTools.Field(controller, "forceDir");
                 }
 
                 _harmony = new Harmony(Plugin.Guid + ".pause-state");
@@ -201,10 +234,8 @@ namespace RemotePlayEnhanced
                     _savedTimeScale = Time.timeScale;
                 }
 
-                if (Time.timeScale != 0f)
-                    Time.timeScale = 0f;
-
                 FreezePlayers(true);
+                StopMotion();
                 LogHold();
                 return;
             }
@@ -284,6 +315,84 @@ namespace RemotePlayEnhanced
             }
         }
 
+        /// <summary>
+        /// Kill the motion that was already in flight when the menu opened. The
+        /// controller's direction and speed are what keep dragging the character,
+        /// and a Rigidbody2D would keep its velocity through the skip.
+        /// </summary>
+        private static void StopMotion()
+        {
+            if (_playersField == null || _controllerProperty == null)
+                return;
+
+            try
+            {
+                IList players = _playersField.GetValue(null) as IList;
+                if (players == null)
+                    return;
+
+                for (int i = 0; i < players.Count; i++)
+                {
+                    object player = players[i];
+                    if (player == null)
+                        continue;
+
+                    object controller = _controllerProperty.GetValue(player, null);
+                    if (controller == null)
+                        continue;
+
+                    Zero(_speedField, controller, 0f);
+                    Zero(_xDirField, controller, 0f);
+                    Zero(_yDirField, controller, 0f);
+                    Zero(_forceDirField, controller, Vector2.zero);
+
+                    Component behaviour = controller as Component;
+                    if (behaviour == null || _rigidbodyType == null)
+                        continue;
+
+                    Component body = behaviour.GetComponent(_rigidbodyType);
+                    if (body != null)
+                        SetMember(body, "velocity", Vector2.zero);
+                }
+            }
+            catch (Exception)
+            {
+                // Best effort: the input patches already cover the common case.
+            }
+        }
+
+        private static void Zero(FieldInfo field, object target, object value)
+        {
+            if (field == null)
+                return;
+
+            try
+            {
+                field.SetValue(target, value);
+            }
+            catch (Exception)
+            {
+                // Wrong shape for this build; leave it alone.
+            }
+        }
+
+        private static void SetMember(Component target, string name, object value)
+        {
+            if (target == null)
+                return;
+
+            try
+            {
+                PropertyInfo property = target.GetType().GetProperty(name);
+                if (property != null && property.CanWrite)
+                    property.SetValue(target, value, null);
+            }
+            catch (Exception)
+            {
+                // Optional.
+            }
+        }
+
         private static void LogHold()
         {
             int now = Environment.TickCount;
@@ -292,8 +401,18 @@ namespace RemotePlayEnhanced
                 return;
 
             _lastHoldLog = now;
+
+            // Report both sides of the write: if "after" is still 1 the engine is
+            // ignoring every managed write to the scale, which is what the earlier
+            // logs kept hiding behind a single value.
+            float before = Time.timeScale;
+            if (before != 0f)
+                Time.timeScale = 0f;
+            float after = Time.timeScale;
+
             Plugin.Log.LogInfo(
-                "PauseState: holding the game; timeScale=" + Time.timeScale
+                "PauseState: holding the game; scale before=" + before
+                + " after=" + after
                 + " skips=" + _playerSkips
                 + " frozen=" + _playersFrozen);
         }

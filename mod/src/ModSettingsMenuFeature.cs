@@ -111,121 +111,169 @@ namespace RemotePlayEnhanced
         {
             Active = false;
             Reason = null;
-            _open = false;
-
-            if (Plugin.Settings != null && !Plugin.Settings.EnableInGameSettings.Value)
-            {
-                Reason = "disabled in config";
-                return;
-            }
 
             try
             {
-                Type menuType = AccessTools.TypeByName("Lamb.UI.PauseMenu.UIPauseMenuController");
+                Type menuType = FindType("Lamb.UI.PauseMenu.UIPauseMenuController");
                 if (menuType == null)
                 {
                     Reason = "UIPauseMenuController not found";
                     return;
                 }
 
-                _settingsButtonField = AccessTools.Field(menuType, "_settingsButton");
-                if (_settingsButtonField == null)
+                _settingsButtonField = FindField(menuType, "_settingsButton");
+                _buttonType = FindType("UnityEngine.UI.Button");
+                _tmpTextType = FindType("TMPro.TMP_Text");
+                if (_settingsButtonField == null || _buttonType == null || _tmpTextType == null)
                 {
-                    Reason = "pause menu settings button not found";
+                    Reason = "pause menu buttons or TMP text not found";
                     return;
                 }
 
-                _buttonType = AccessTools.TypeByName("UnityEngine.UI.Button");
-                if (_buttonType == null)
-                {
-                    Reason = "UnityEngine.UI not found";
-                    return;
-                }
+                _onClickProperty = FindProperty(_buttonType, "onClick");
+                _tmpTextProperty = FindProperty(_tmpTextType, "text");
 
-                _onClickProperty = AccessTools.Property(_buttonType, "onClick");
-
-                _tmpTextType = AccessTools.TypeByName("TMPro.TMP_Text");
-                if (_tmpTextType != null)
-                    _tmpTextProperty = AccessTools.Property(_tmpTextType, "text");
-
-                Type eventSystem = AccessTools.TypeByName("UnityEngine.EventSystems.EventSystem");
+                Type eventSystem = FindType("UnityEngine.EventSystems.EventSystem");
                 if (eventSystem != null)
                 {
-                    _eventSystemCurrent = AccessTools.Property(eventSystem, "current");
-                    _setSelectedGameObject = AccessTools.Method(
-                        eventSystem, "SetSelectedGameObject", new[] { typeof(GameObject) });
+                    _eventSystemCurrent = FindProperty(eventSystem, "current");
+                    _currentSelectedProperty = FindProperty(
+                        eventSystem, "currentSelectedGameObject");
+                    _setSelectedGameObject = FindMethod(
+                        eventSystem, "SetSelectedGameObject", typeof(GameObject));
                 }
 
-                if (_tmpTextType == null || _onClickProperty == null)
+                if (_onClickProperty == null || _tmpTextProperty == null)
                 {
                     Reason = "pause menu text/button hooks not found";
                     return;
                 }
 
-                MethodInfo onEnable = AccessTools.Method(menuType, "OnEnable");
-                MethodInfo onCancel = AccessTools.Method(menuType, "OnCancelButtonInput");
+                MethodInfo onEnable = FindMethod(menuType, "OnEnable");
+                MethodInfo onCancel = FindMethod(menuType, "OnCancelButtonInput");
                 if (onEnable == null || onCancel == null)
                 {
                     Reason = "pause menu entry points not found";
                     return;
                 }
 
+                // Everything the page is drawn from. Any of these may be missing on
+                // a different build; the entry button still has to appear, so none
+                // of them is allowed to abort the install.
+                _rectType = FindType("UnityEngine.RectTransform");
+                _imageType = FindType("UnityEngine.UI.Image");
+                _tmpType = FindType("TMPro.TextMeshProUGUI") ?? FindType("TMPro.TMP_Text");
+                _colorBlockType = FindType("UnityEngine.UI.ColorBlock");
+                Type selectable = FindType("UnityEngine.UI.Selectable");
+                _transitionType = selectable == null
+                    ? null
+                    : selectable.GetNestedType("Transition");
+                Type navigation = FindType("UnityEngine.UI.Navigation");
+                _navigationModeType = navigation == null
+                    ? null
+                    : navigation.GetNestedType("Mode");
+                _navigationProperty = FindProperty(selectable, "navigation");
+                _buttonColorsProperty = FindProperty(_buttonType, "colors");
+                _buttonTargetProperty = FindProperty(_buttonType, "targetGraphic");
+                _buttonTransitionProperty = FindProperty(_buttonType, "transition");
+                _tmpFontProperty = FindProperty(_tmpType, "font");
+                _tmpAlignmentProperty = FindProperty(_tmpType, "alignment");
+
                 _harmony = new Harmony(Plugin.Guid + ".in-game-settings");
 
-                _harmony.Patch(
-                    onEnable,
-                    postfix: new HarmonyMethod(Resolve("OnEnablePostfix")));
-                _harmony.Patch(
-                    onCancel,
-                    prefix: new HarmonyMethod(Resolve("OnCancelPrefix")));
+                Patch(onEnable, "OnEnablePostfix", true);
+                Patch(onCancel, "OnCancelPrefix", false);
 
-                // The page is built from scratch: our own canvas child, our own
-                // images, buttons and text. Nothing about the prefab's own buttons
-                // is reused, cloned or rewired.
-                _rectType = AccessTools.TypeByName("UnityEngine.RectTransform");
-                _imageType = AccessTools.TypeByName("UnityEngine.UI.Image");
-                _tmpType = AccessTools.TypeByName("TMPro.TextMeshProUGUI")
-                           ?? AccessTools.TypeByName("TMPro.TMP_Text");
-                _colorBlockType = AccessTools.TypeByName("UnityEngine.UI.ColorBlock");
-                _transitionType = AccessTools.TypeByName("UnityEngine.UI.Selectable")
-                                  ?.GetNestedType("Transition");
-                _navigationModeType = AccessTools.TypeByName("UnityEngine.UI.Navigation")
-                                      ?.GetNestedType("Mode");
-                _navigationProperty = AccessTools.Property(
-                    AccessTools.TypeByName("UnityEngine.UI.Selectable"), "navigation");
-                Type esType = AccessTools.TypeByName(
-                    "UnityEngine.EventSystems.EventSystem");
-                _currentSelectedProperty = esType == null
-                    ? null
-                    : AccessTools.Property(esType, "currentSelectedGameObject");
-                _buttonColorsProperty = AccessTools.Property(_buttonType, "colors");
-                _buttonTargetProperty = AccessTools.Property(_buttonType, "targetGraphic");
-                _buttonTransitionProperty = AccessTools.Property(_buttonType, "transition");
-                _tmpFontProperty = _tmpType == null
-                    ? null
-                    : AccessTools.Property(_tmpType, "font");
-                _tmpAlignmentProperty = _tmpType == null
-                    ? null
-                    : AccessTools.Property(_tmpType, "alignment");
-
-                Type menuBase = AccessTools.TypeByName("Lamb.UI.UIMenuBase");
-                MethodInfo hide = menuBase == null ? null : AccessTools.Method(menuBase, "Hide");
-                if (hide != null)
-                {
-                    _harmony.Patch(
-                        hide,
-                        postfix: new HarmonyMethod(Resolve("HidePostfix")));
-                }
+                Type menuBase = FindType("Lamb.UI.UIMenuBase");
+                Patch(FindMethod(menuBase, "Hide"), "HidePostfix", true);
 
                 Active = true;
                 Reason = "mod settings entry in the pause menu";
-                Plugin.Log.LogInfo("InGameSettings: " + Reason);
+                Plugin.Log.LogInfo(
+                    "InGameSettings: " + Reason
+                    + "; ui rect=" + (_rectType != null ? "yes" : "no")
+                    + " image=" + (_imageType != null ? "yes" : "no")
+                    + " tmp=" + (_tmpType != null ? "yes" : "no")
+                    + " colorBlock=" + (_colorBlockType != null ? "yes" : "no"));
             }
             catch (Exception e)
             {
                 Active = false;
                 Reason = "reflection failed: " + e.GetType().Name + ": " + e.Message;
                 Plugin.Log.LogWarning("InGameSettings: " + Reason);
+            }
+        }
+
+        private static Type FindType(string name)
+        {
+            try
+            {
+                return AccessTools.TypeByName(name);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static FieldInfo FindField(Type type, string name)
+        {
+            try
+            {
+                return type == null ? null : AccessTools.Field(type, name);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static PropertyInfo FindProperty(Type type, string name)
+        {
+            try
+            {
+                return type == null ? null : AccessTools.Property(type, name);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static MethodInfo FindMethod(Type type, string name, params Type[] args)
+        {
+            try
+            {
+                if (type == null)
+                    return null;
+                return args == null || args.Length == 0
+                    ? AccessTools.Method(type, name)
+                    : AccessTools.Method(type, name, args);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static void Patch(MethodInfo method, string name, bool postfix)
+        {
+            if (method == null || _harmony == null)
+                return;
+
+            try
+            {
+                HarmonyMethod patch = new HarmonyMethod(Resolve(name));
+                _harmony.Patch(
+                    method,
+                    prefix: postfix ? null : patch,
+                    postfix: postfix ? patch : null);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning(
+                    "InGameSettings: could not patch " + method.Name + ": "
+                    + e.GetType().Name + ": " + e.Message);
             }
         }
 
