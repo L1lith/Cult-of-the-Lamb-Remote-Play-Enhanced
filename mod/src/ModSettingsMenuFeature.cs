@@ -106,78 +106,51 @@ namespace RemotePlayEnhanced
 
             try
             {
-                Type menuType = AccessTools.TypeByName("Lamb.UI.PauseMenu.UIPauseMenuController");
-                if (menuType == null)
+                Type menuType = FindType("Lamb.UI.PauseMenu.UIPauseMenuController");
+                _buttonType = FindType("UnityEngine.UI.Button");
+                _tmpTextType = FindType("TMPro.TMP_Text");
+                _settingsButtonField = FindField(menuType, "_settingsButton");
+
+                if (menuType == null || _buttonType == null || _tmpTextType == null
+                    || _settingsButtonField == null)
                 {
-                    Reason = "UIPauseMenuController not found";
+                    Reason = "pause menu buttons or TMP text not found";
                     return;
                 }
 
-                _settingsButtonField = AccessTools.Field(menuType, "_settingsButton");
-                if (_settingsButtonField == null)
-                {
-                    Reason = "pause menu settings button not found";
-                    return;
-                }
+                _onClickProperty = FindProperty(_buttonType, "onClick");
+                _tmpTextProperty = FindProperty(_tmpTextType, "text");
 
-                _buttonType = AccessTools.TypeByName("UnityEngine.UI.Button");
-                if (_buttonType == null)
-                {
-                    Reason = "UnityEngine.UI not found";
-                    return;
-                }
-
-                _onClickProperty = AccessTools.Property(_buttonType, "onClick");
-
-                _tmpTextType = AccessTools.TypeByName("TMPro.TMP_Text");
-                if (_tmpTextType != null)
-                    _tmpTextProperty = AccessTools.Property(_tmpTextType, "text");
-
-                _selectMethod = AccessTools.Method(_buttonType, "Select");
-                _navigatorType = AccessTools.TypeByName("src.UINavigator.UINavigatorNew");
-                _mmSelectableType = AccessTools.TypeByName("src.UINavigator.IMMSelectable");
-                _changeSelection = _navigatorType == null
-                    ? null
-                    : AccessTools.Method(_navigatorType, "ChangeSelection");
-
-                Type eventSystem = AccessTools.TypeByName("UnityEngine.EventSystems.EventSystem");
-                if (eventSystem != null)
-                {
-                    _eventSystemCurrent = AccessTools.Property(eventSystem, "current");
-                    _setSelectedGameObject = AccessTools.Method(
-                        eventSystem, "SetSelectedGameObject", new[] { typeof(GameObject) });
-                }
-
-                if (_tmpTextType == null || _onClickProperty == null)
-                {
-                    Reason = "pause menu text/button hooks not found";
-                    return;
-                }
-
-                MethodInfo onEnable = AccessTools.Method(menuType, "OnEnable");
-                MethodInfo onCancel = AccessTools.Method(menuType, "OnCancelButtonInput");
+                MethodInfo onEnable = FindMethod(menuType, "OnEnable");
+                MethodInfo onCancel = FindMethod(menuType, "OnCancelButtonInput");
                 if (onEnable == null || onCancel == null)
                 {
                     Reason = "pause menu entry points not found";
                     return;
                 }
 
+                // Optional helpers: the entry button must appear even if none of
+                // these resolve, so every one of them is allowed to fail.
+                Type selectable = FindType("UnityEngine.UI.Selectable");
+                _selectMethod = SafeMethod(selectable, "Select", Type.EmptyTypes);
+
+                _navigatorType = FindType("src.UINavigator.UINavigatorNew");
+                _mmSelectableType = FindType("src.UINavigator.IMMSelectable");
+                _changeSelection = SafeMethod(_navigatorType, "ChangeSelection", null);
+
+                Type eventSystem = FindType("UnityEngine.EventSystems.EventSystem");
+                _eventSystemCurrent = FindProperty(eventSystem, "current");
+                _setSelectedGameObject = SafeMethod(
+                    eventSystem, "SetSelectedGameObject", new[] { typeof(GameObject) });
+
                 _harmony = new Harmony(Plugin.Guid + ".in-game-settings");
 
-                _harmony.Patch(
-                    onEnable,
-                    postfix: new HarmonyMethod(Resolve("OnEnablePostfix")));
-                _harmony.Patch(
-                    onCancel,
-                    prefix: new HarmonyMethod(Resolve("OnCancelPrefix")));
+                Patch(onEnable, "OnEnablePostfix", true);
+                Patch(onCancel, "OnCancelPrefix", false);
 
                 // The menu's buttons do not use Button.onClick at all: their
-                // actions are bound to MMSelectable.OnConfirm, which the navigator
-                // fires through TryPerformConfirmAction. That is the call the page
-                // has to own while it is up.
-                // MMButton seals its own TryPerformConfirmAction, so patching the
-                // base class alone let the vanilla handlers through. Every
-                // selectable flavour the menu can use is patched.
+                // actions are bound to MMSelectable.OnConfirm, fired through
+                // TryPerformConfirmAction, and MMButton seals its own override.
                 string[] selectableNames =
                 {
                     "Lamb.UI.MMSelectable",
@@ -191,52 +164,122 @@ namespace RemotePlayEnhanced
                 int confirmPatched = 0;
                 foreach (string name in selectableNames)
                 {
-                    Type selectableType = AccessTools.TypeByName(name);
-                    MethodInfo confirm = selectableType == null
-                        ? null
-                        : AccessTools.Method(selectableType, "TryPerformConfirmAction");
-                    if (confirm == null)
-                        continue;
-
-                    try
-                    {
-                        _harmony.Patch(
-                            confirm,
-                            prefix: new HarmonyMethod(Resolve("ConfirmPrefix")));
+                    MethodInfo confirm = SafeMethod(
+                        FindType(name), "TryPerformConfirmAction", null);
+                    if (confirm != null && Patch(confirm, "ConfirmPrefix", false))
                         confirmPatched++;
-                    }
-                    catch (Exception e)
-                    {
-                        Plugin.Log.LogWarning(
-                            "InGameSettings: could not patch " + name + ": " + e.Message);
-                    }
                 }
 
-                if (confirmPatched == 0)
-                {
-                    Plugin.Log.LogWarning(
-                        "InGameSettings: no confirm handler patched; buttons keep their"
-                        + " vanilla actions.");
-                }
-
-                Type menuBase = AccessTools.TypeByName("Lamb.UI.UIMenuBase");
-                MethodInfo hide = menuBase == null ? null : AccessTools.Method(menuBase, "Hide");
-                if (hide != null)
-                {
-                    _harmony.Patch(
-                        hide,
-                        postfix: new HarmonyMethod(Resolve("HidePostfix")));
-                }
+                Type menuBase = FindType("Lamb.UI.UIMenuBase");
+                Patch(SafeMethod(menuBase, "Hide", null), "HidePostfix", true);
 
                 Active = true;
                 Reason = "mod settings entry in the pause menu";
-                Plugin.Log.LogInfo("InGameSettings: " + Reason);
+                Plugin.Log.LogInfo(
+                    "InGameSettings: " + Reason
+                    + "; confirms=" + confirmPatched
+                    + " navigator=" + (_navigatorType != null ? "yes" : "no")
+                    + " select=" + (_selectMethod != null ? "yes" : "no"));
             }
             catch (Exception e)
             {
                 Active = false;
                 Reason = "reflection failed: " + e.GetType().Name + ": " + e.Message;
                 Plugin.Log.LogWarning("InGameSettings: " + Reason);
+            }
+        }
+
+        private static Type FindType(string name)
+        {
+            try
+            {
+                return AccessTools.TypeByName(name);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static FieldInfo FindField(Type type, string name)
+        {
+            try
+            {
+                return type == null ? null : AccessTools.Field(type, name);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static PropertyInfo FindProperty(Type type, string name)
+        {
+            try
+            {
+                return type == null ? null : AccessTools.Property(type, name);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static MethodInfo FindMethod(Type type, string name)
+        {
+            try
+            {
+                return type == null || name == null ? null : AccessTools.Method(type, name);
+            }
+            catch (Exception)
+            {
+                // Ambiguous overloads land here; callers use SafeMethod instead.
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Exact-signature lookup that never throws. Passing Type.EmptyTypes
+        /// selects the parameterless overload, which is the only way to resolve
+        /// Selectable.Select (it has two).
+        /// </summary>
+        private static MethodInfo SafeMethod(Type type, string name, Type[] args)
+        {
+            if (type == null || name == null)
+                return null;
+
+            try
+            {
+                return args == null
+                    ? AccessTools.Method(type, name)
+                    : AccessTools.Method(type, name, args);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static bool Patch(MethodInfo method, string name, bool postfix)
+        {
+            if (method == null || _harmony == null)
+                return false;
+
+            try
+            {
+                HarmonyMethod patch = new HarmonyMethod(Resolve(name));
+                _harmony.Patch(
+                    method,
+                    prefix: postfix ? null : patch,
+                    postfix: postfix ? patch : null);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning(
+                    "InGameSettings: could not patch " + method.Name + ": "
+                    + e.GetType().Name + ": " + e.Message);
+                return false;
             }
         }
 
