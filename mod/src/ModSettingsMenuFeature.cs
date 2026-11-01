@@ -83,6 +83,7 @@ namespace RemotePlayEnhanced
 
         private static PropertyInfo _navigationProperty;
         private static MethodInfo _selectMethod;
+        private static int _lastSelected;
         private static PropertyInfo _currentSelectedProperty;
         private static GameObject _panel;
         private static readonly List<Component> TabButtons = new List<Component>(8);
@@ -805,8 +806,14 @@ namespace RemotePlayEnhanced
             try
             {
                 object nav = Activator.CreateInstance(_navigationProperty.PropertyType);
-                if (_navigationModeType != null)
-                    SetField(nav, "mode", Enum.ToObject(_navigationModeType, 4)); // Explicit
+
+                // A fresh Navigation struct has mode == None (0), which switches
+                // navigation off entirely -- that is why only the first row could
+                // ever be selected. Set the mode through the field's own enum type
+                // so a failed type lookup cannot leave it disabled.
+                FieldInfo mode = nav.GetType().GetField("mode");
+                if (mode != null)
+                    mode.SetValue(nav, Enum.ToObject(mode.FieldType, 4)); // Explicit
 
                 SetField(nav, "selectOnUp", up);
                 SetField(nav, "selectOnDown", down);
@@ -1064,6 +1071,15 @@ namespace RemotePlayEnhanced
             if (go == null)
                 return;
 
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                if (Rows[i].GameObject == go)
+                {
+                    _lastSelected = i;
+                    break;
+                }
+            }
+
             // Selectable.Select() goes through the EventSystem itself and cannot
             // miss because an overload signature changed.
             try
@@ -1152,7 +1168,8 @@ namespace RemotePlayEnhanced
                         return;
                 }
 
-                Select(Rows[0].GameObject);
+                int index = Math.Min(_lastSelected, Rows.Count - 1);
+                Select(Rows[index].GameObject);
             }
             catch (Exception)
             {

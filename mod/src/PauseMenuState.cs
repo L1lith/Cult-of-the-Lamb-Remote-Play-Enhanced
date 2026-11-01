@@ -51,6 +51,11 @@ namespace RemotePlayEnhanced
         private static FieldInfo _xDirField;
         private static FieldInfo _yDirField;
         private static FieldInfo _forceDirField;
+        private static readonly System.Collections.Generic.List<Transform> HeldTransforms =
+            new System.Collections.Generic.List<Transform>(8);
+        private static readonly System.Collections.Generic.List<Vector3> HeldPositions =
+            new System.Collections.Generic.List<Vector3>(8);
+        private static int _motionHits;
         private static float _openedAt;
 
         internal static void Install()
@@ -87,6 +92,10 @@ namespace RemotePlayEnhanced
                 MethodInfo interactorUpdate = interactor == null
                     ? null
                     : AccessTools.Method(interactor, "Update");
+
+                MethodInfo lateUpdate = playerFarming == null
+                    ? null
+                    : AccessTools.Method(playerFarming, "LateUpdate");
 
                 MethodInfo onEnable = AccessTools.Method(_menuType, "OnEnable");
                 MethodInfo onHide = AccessTools.Method(_menuType, "OnHideStarted");
@@ -140,6 +149,7 @@ namespace RemotePlayEnhanced
                 TryPatch(update, "PlayerUpdatePrefix", false);
                 TryPatch(controllerUpdate, "PlayerUpdatePrefix", false);
                 TryPatch(interactorUpdate, "PlayerUpdatePrefix", false);
+                TryPatch(lateUpdate, "PlayerUpdatePrefix", false);
                 TryPatch(onEnable, "MenuEnabledPostfix", true);
                 TryPatch(onHide, "MenuHiddenPostfix", true);
                 TryPatch(setTimeScale, "TimeScalePrefix", false);
@@ -235,7 +245,7 @@ namespace RemotePlayEnhanced
                 }
 
                 FreezePlayers(true);
-                StopMotion();
+                HoldPlayersStill();
                 LogHold();
                 return;
             }
@@ -246,6 +256,8 @@ namespace RemotePlayEnhanced
             _timeHeld = false;
             Time.timeScale = _savedTimeScale <= 0f ? 1f : _savedTimeScale;
             FreezePlayers(false);
+            HeldTransforms.Clear();
+            HeldPositions.Clear();
         }
 
         /// <summary>
@@ -320,6 +332,54 @@ namespace RemotePlayEnhanced
         /// controller's direction and speed are what keep dragging the character,
         /// and a Rigidbody2D would keep its velocity through the skip.
         /// </summary>
+        /// <summary>
+        /// Put every player back where they were when the menu opened, every frame.
+        /// Zeroing speeds was not enough: whatever applies the movement can set it
+        /// again after us, so the position itself is pinned instead.
+        /// </summary>
+        private static void HoldPlayersStill()
+        {
+            if (_playersField == null)
+                return;
+
+            try
+            {
+                IList players = _playersField.GetValue(null) as IList;
+                if (players == null)
+                    return;
+
+                if (HeldTransforms.Count != players.Count)
+                {
+                    HeldTransforms.Clear();
+                    HeldPositions.Clear();
+                    for (int i = 0; i < players.Count; i++)
+                    {
+                        Component player = players[i] as Component;
+                        if (player == null)
+                            continue;
+                        HeldTransforms.Add(player.transform);
+                        HeldPositions.Add(player.transform.position);
+                    }
+                }
+
+                for (int i = 0; i < HeldTransforms.Count; i++)
+                {
+                    Transform held = HeldTransforms[i];
+                    if (held == null)
+                        continue;
+                    if (held.position != HeldPositions[i])
+                    {
+                        held.position = HeldPositions[i];
+                        _motionHits++;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Best effort; the input patches still cover the common case.
+            }
+        }
+
         private static void StopMotion()
         {
             if (_playersField == null || _controllerProperty == null)
@@ -414,7 +474,8 @@ namespace RemotePlayEnhanced
                 "PauseState: holding the game; scale before=" + before
                 + " after=" + after
                 + " skips=" + _playerSkips
-                + " frozen=" + _playersFrozen);
+                + " frozen=" + _playersFrozen
+                + " held=" + _motionHits);
         }
 
         internal static void Shutdown()
