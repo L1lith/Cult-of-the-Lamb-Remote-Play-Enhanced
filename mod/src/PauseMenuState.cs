@@ -1,0 +1,143 @@
+using System;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+
+namespace RemotePlayEnhanced
+{
+    /// <summary>
+    /// Keeps the players still while the escape/pause menu is up.
+    ///
+    /// Vanilla relies on its own input gating for that, which the co-op patches
+    /// work around in several places (dialogue no-freeze, the local follower UI,
+    /// the forced time scale). The result in co-op is that a guest can keep
+    /// walking behind the pause menu. This feature makes it explicit: while the
+    /// pause menu instance is active, `PlayerFarming.Update` is skipped for every
+    /// player, and the follower-UI patch is told not to force `Time.timeScale`
+    /// back to 1.
+    ///
+    /// The state is read from the live instance every call, never from a flag, so
+    /// a menu that was destroyed or hidden by another path cannot leave the
+    /// players frozen.
+    /// </summary>
+    internal static class PauseMenuState
+    {
+        internal const string Id = "pause-holds-players";
+
+        internal static bool Active { get; private set; }
+        internal static string Reason { get; private set; }
+
+        /// <summary>True while the pause menu exists and its GameObject is active.</summary>
+        internal static bool IsOpen
+        {
+            get { return _menu != null && _menu.gameObject.activeInHierarchy; }
+        }
+
+        private static Harmony _harmony;
+        private static Component _menu;
+        private static Type _menuType;
+
+        internal static void Install()
+        {
+            Active = false;
+            Reason = null;
+            _menu = null;
+
+            try
+            {
+                _menuType = AccessTools.TypeByName("Lamb.UI.PauseMenu.UIPauseMenuController");
+                if (_menuType == null)
+                {
+                    Reason = "UIPauseMenuController not found";
+                    return;
+                }
+
+                Type playerFarming = AccessTools.TypeByName("PlayerFarming");
+                MethodInfo update = playerFarming == null
+                    ? null
+                    : AccessTools.Method(playerFarming, "Update");
+                MethodInfo onEnable = AccessTools.Method(_menuType, "OnEnable");
+                MethodInfo onHide = AccessTools.Method(_menuType, "OnHideStarted");
+                if (update == null || onEnable == null)
+                {
+                    Reason = "pause menu or player update not found";
+                    return;
+                }
+
+                _harmony = new Harmony(Plugin.Guid + ".pause-state");
+                _harmony.Patch(
+                    update,
+                    prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
+                _harmony.Patch(
+                    onEnable,
+                    postfix: new HarmonyMethod(Resolve("MenuEnabledPostfix")));
+                if (onHide != null)
+                {
+                    _harmony.Patch(
+                        onHide,
+                        postfix: new HarmonyMethod(Resolve("MenuHiddenPostfix")));
+                }
+
+                Active = true;
+                Reason = "players hold still while the pause menu is open";
+                Plugin.Log.LogInfo("PauseState: " + Reason);
+            }
+            catch (Exception e)
+            {
+                Active = false;
+                Reason = "reflection failed: " + e.GetType().Name + ": " + e.Message;
+                Plugin.Log.LogWarning("PauseState: " + Reason);
+            }
+        }
+
+        private static MethodInfo Resolve(string name)
+        {
+            return typeof(PauseMenuState).GetMethod(
+                name, BindingFlags.Static | BindingFlags.NonPublic);
+        }
+
+        private static bool PlayerUpdatePrefix()
+        {
+            return !(Active && IsOpen);
+        }
+
+        private static void MenuEnabledPostfix(object __instance)
+        {
+            if (!Active)
+                return;
+
+            Component menu = __instance as Component;
+            if (menu != null && _menuType.IsAssignableFrom(menu.GetType()))
+                _menu = menu;
+        }
+
+        private static void MenuHiddenPostfix(object __instance)
+        {
+            if (!Active)
+                return;
+
+            if (__instance as Component == _menu)
+                _menu = null;
+        }
+
+        internal static void Shutdown()
+        {
+            _menu = null;
+
+            if (_harmony != null)
+            {
+                try
+                {
+                    _harmony.UnpatchAll(_harmony.Id);
+                }
+                catch (Exception)
+                {
+                    // Unpatching during shutdown is best-effort.
+                }
+                _harmony = null;
+            }
+
+            Active = false;
+        }
+    }
+}

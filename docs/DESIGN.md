@@ -381,14 +381,16 @@ Instead the pause menu grows one entry:
   (a `UnityEngine.UI.Button`) whose label is `TMPro.TMP_Text`. The mod clones
   that GameObject, renames it, inserts it at the next sibling index — directly
   below Settings — clears the clone's click listeners and wires its own.
-- Opening it clones the button **column** and keeps one button as a row
-  template, so spacing, font, sounds and selectable setup come from the game's
-  own prefab. The vanilla column is hidden while the mod page is up and
-  restored on close.
-- Rows are rebuilt from the template: a tab row that cycles on confirm, up to
-  six option rows, and Back. If the column has no `LayoutGroup` the rows are
-  stepped from the spacing the vanilla buttons had, so absolute-positioned
-  menus do not pile every row in one spot. Four tabs: Co-op (the five feature toggles),
+- Opening it clones the button **column** and then reuses the cloned buttons in
+  place: every row is one of the vanilla buttons with a new label and a new
+  click handler, never a fresh instantiation. Spacing, size, font, sounds and
+  navigation therefore stay exactly as the prefab built them, and surplus rows
+  are simply left inactive. An earlier version instantiated rows from one button
+  template and produced an empty page, because a template lifted out of the
+  layout group carried no usable size or position.
+- Rows: a tab row that cycles on confirm, up to six option rows, and Back. If the
+  menu runs out of buttons the tab is truncated and the log says so; if the page
+  ends up with no rows at all it closes itself and restores the vanilla menu. Four tabs: Co-op (the five feature toggles),
   Camera (six presets), Dialogue (exit radius) and Tithes (radius, cooldown,
   key).
 - Navigation is forced to `Selectable.Navigation.Mode.Automatic` on every row,
@@ -411,6 +413,27 @@ Escape hatch: `[Features] InGameSettings = false` skips the whole feature, so a
 misbehaving clone cannot trap anyone in the pause menu. If `_settingsButton`,
 `TMP_Text` or the click hook cannot be resolved, the feature reports
 `unavailable` and the pause menu is left untouched.
+
+## 8.4 Pause menu holds the players
+
+Vanilla keeps players still behind the escape menu through its own input gating,
+which the co-op work works around: dialogue no-freeze keeps players active during
+conversations, the local follower UI forces `Time.timeScale` back to 1, and the
+split director keeps ticking. The result is that a guest can walk around behind
+the open pause menu.
+
+`PauseMenuState` makes the rule explicit:
+
+- it remembers the live `UIPauseMenuController` instance from its `OnEnable` and
+  clears it from `OnHideStarted`;
+- `IsOpen` is evaluated against that instance every call
+  (`!= null && gameObject.activeInHierarchy`), so a menu destroyed or hidden by
+  another path can never leave the players frozen;
+- `PlayerFarming.Update` is skipped while it is open, for every player;
+- the follower-UI `Time.timeScale` prefix refuses to un-pause the world while it
+  is open.
+
+Reported as `pause-holds-players` in `capabilities.json`.
 
 ## 9. Version tolerance
 
@@ -531,6 +554,8 @@ re-derive it.
 | `ModLog` opened and closed the log file per line | Any per-frame log path becomes per-frame file I/O; the writer is now kept open and repeats are collapsed |
 | `EnsureLocalDialogue` returns early without co-op, so the isPlaying fallback never latched | Guarded with `CoopActive()`; it used to log and retry at frame rate for a whole solo conversation |
 | The Tauri app deploys its **bundled** `RemotePlayEnhanced.dll` (`app/src-tauri/resources/bundle`), not the freshly built one | A stale bundle silently downgrades a local build on "Install / repair"; refresh the bundle after every local build |
+| Rows instantiated from a button template rendered nowhere (an empty mod page) | Reuse the cloned vanilla buttons in place; layout comes from the prefab |
+| The pause menu sets no `Time.timeScale` itself; gameplay is held by input gating the co-op patches bypass | `PauseMenuState` skips `PlayerFarming.Update` while the live pause menu is active |
 
 ## 14. Milestones
 

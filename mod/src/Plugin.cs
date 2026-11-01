@@ -115,6 +115,7 @@ namespace RemotePlayEnhanced
             DialogueNoFreezeFeature.Install(CotlmpPresent);
             BulkTitheFeature.Install(CotlmpPresent);
             LandPurchaseFeature.Install(CotlmpPresent);
+            PauseMenuState.Install();
             ModSettingsMenuFeature.Install();
             FollowerInteractionUiFeature.Install();
             CameraGuardFeature.Install();
@@ -222,6 +223,7 @@ namespace RemotePlayEnhanced
             BulkTitheFeature.Shutdown();
             LandPurchaseFeature.Shutdown();
             ModSettingsMenuFeature.Shutdown();
+            PauseMenuState.Shutdown();
 
             if (Log != null)
                 Log.Shutdown();
@@ -404,6 +406,12 @@ namespace RemotePlayEnhanced
                     !Settings.EnableCoopLandPurchase.Value
                         ? "disabled in config"
                         : (LandPurchaseFeature.Reason ?? "land purchase patches unavailable")),
+                new FeatureStatus(
+                    PauseMenuState.Id,
+                    PauseMenuState.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    PauseMenuState.Reason ?? "pause state unavailable"),
                 new FeatureStatus(
                     ModSettingsMenuFeature.Id,
                     !Settings.EnableInGameSettings.Value

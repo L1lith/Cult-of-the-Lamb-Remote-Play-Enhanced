@@ -524,7 +524,9 @@ namespace RemotePlayEnhanced
 
         private static bool TimeScalePrefix(ref float __0)
         {
-            if (Active && _dialogueOpen && !IsBark())
+            // Never un-pause the world for a local dialogue while the escape menu
+            // is up: that is what let players walk around behind the menu.
+            if (Active && _dialogueOpen && !IsBark() && !PauseMenuState.IsOpen)
                 __0 = 1f;
             return true;
         }

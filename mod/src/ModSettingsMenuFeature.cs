@@ -69,12 +69,12 @@ namespace RemotePlayEnhanced
         private static Component _settingsButton;
         private static GameObject _panel;
         private static GameObject _vanillaColumn;
-        private static GameObject _rowTemplate;
-        private static bool _hasLayoutGroup;
-        private static Vector3 _rowWorldOrigin;
-        private static float _rowWorldStep;
+        private static readonly List<GameObject> RowButtons = new List<GameObject>(16);
+        private static int _rowCursor;
 
         private static bool _loggedFailure;
+        private static bool _loggedNoRows;
+        private static bool _loggedPage;
         private static readonly List<Row> Rows = new List<Row>(14);
 
         private static FieldInfo _settingsButtonField;
@@ -86,7 +86,6 @@ namespace RemotePlayEnhanced
         private static PropertyInfo _tmpTextProperty;
         private static PropertyInfo _eventSystemCurrent;
         private static MethodInfo _setSelectedGameObject;
-        private static Type _layoutGroupType;
 
         internal static void Install()
         {
@@ -118,7 +117,6 @@ namespace RemotePlayEnhanced
 
                 _buttonType = AccessTools.TypeByName("UnityEngine.UI.Button");
                 _selectableType = AccessTools.TypeByName("UnityEngine.UI.Selectable");
-                _layoutGroupType = AccessTools.TypeByName("UnityEngine.UI.LayoutGroup");
                 if (_buttonType == null || _selectableType == null)
                 {
                     Reason = "UnityEngine.UI not found";
@@ -289,33 +287,15 @@ namespace RemotePlayEnhanced
                 panel.name = PanelName;
                 panel.transform.SetSiblingIndex(column.GetSiblingIndex() + 1);
 
-                GameObject template = FindRowObject(panel);
-                if (template == null)
+                _panel = panel;
+                CollectRows(panel);
+
+                if (RowButtons.Count == 0)
                 {
+                    // Nothing to label; leave the vanilla menu alone.
                     UnityEngine.Object.Destroy(panel);
                     ResetState();
                     return;
-                }
-
-                template.SetActive(false);
-                _panel = panel;
-                _rowTemplate = template;
-
-                // Remember how the vanilla column spaced its buttons. If it uses
-                // a layout group the clone keeps working on its own; if it places
-                // buttons absolutely, rows are stepped from these values instead
-                // of piling up in one spot.
-                MeasureRows(panel, template);
-
-                // Drop the cloned vanilla rows; the template and its ancestors
-                // survive, since a row can sit inside a wrapper.
-                for (int i = panel.transform.childCount - 1; i >= 0; i--)
-                {
-                    Transform child = panel.transform.GetChild(i);
-                    if (IsSelfOrAncestorOf(child, template.transform))
-                        continue;
-                    child.gameObject.SetActive(false);
-                    UnityEngine.Object.Destroy(child.gameObject);
                 }
 
                 _open = true;
@@ -337,12 +317,13 @@ namespace RemotePlayEnhanced
                 return;
 
             _open = false;
-            ClearRows();
+            HideRows();
 
             if (_panel != null)
                 UnityEngine.Object.Destroy(_panel);
             _panel = null;
-            _rowTemplate = null;
+            RowButtons.Clear();
+            _rowCursor = 0;
 
             if (_vanillaColumn != null)
                 _vanillaColumn.SetActive(true);
@@ -354,12 +335,13 @@ namespace RemotePlayEnhanced
         private static void ResetState()
         {
             _open = false;
-            ClearRows();
+            HideRows();
 
             if (_panel != null)
                 UnityEngine.Object.Destroy(_panel);
             _panel = null;
-            _rowTemplate = null;
+            RowButtons.Clear();
+            _rowCursor = 0;
 
             if (_vanillaColumn != null)
                 _vanillaColumn.SetActive(true);
@@ -368,10 +350,10 @@ namespace RemotePlayEnhanced
 
         private static void BuildPage()
         {
-            if (_panel == null || _rowTemplate == null)
+            if (_panel == null || RowButtons.Count == 0)
                 return;
 
-            ClearRows();
+            HideRows();
 
             AddRow(() => "TAB  " + TabNames[_tab] + "   (confirm: next tab)", CycleTab);
 
@@ -393,8 +375,25 @@ namespace RemotePlayEnhanced
 
             AddRow(() => "BACK", ClosePanel);
 
-            if (Rows.Count > 0)
-                Select(Rows[0].GameObject);
+            if (Rows.Count == 0)
+            {
+                // Nothing was labelled: put the vanilla menu back rather than
+                // leave an empty page on screen.
+                Plugin.Log.LogWarning(
+                    "InGameSettings: the page built no rows; restoring the menu.");
+                ClosePanel();
+                return;
+            }
+
+            if (!_loggedPage)
+            {
+                _loggedPage = true;
+                Plugin.Log.LogInfo(
+                    "InGameSettings: page open with " + RowButtons.Count
+                    + " cloned rows; showing " + Rows.Count + ".");
+            }
+
+            Select(Rows[0].GameObject);
         }
 
         private static void BuildCoopPage()
@@ -483,19 +482,26 @@ namespace RemotePlayEnhanced
 
         private static void AddRow(Func<string> label, Action action)
         {
-            if (_rowTemplate == null || _panel == null)
+            if (_panel == null)
                 return;
 
-            GameObject row = UnityEngine.Object.Instantiate(
-                _rowTemplate, _panel.transform, false);
-            row.name = "RPE_Row_" + Rows.Count;
-            row.SetActive(true);
-
-            if (!_hasLayoutGroup)
+            if (_rowCursor >= RowButtons.Count)
             {
-                row.transform.position = _rowWorldOrigin
-                                         + new Vector3(0f, _rowWorldStep * Rows.Count, 0f);
+                if (!_loggedNoRows)
+                {
+                    _loggedNoRows = true;
+                    Plugin.Log.LogWarning(
+                        "InGameSettings: this pause menu has only " + RowButtons.Count
+                        + " rows; the tab is truncated.");
+                }
+                return;
             }
+
+            GameObject row = RowButtons[_rowCursor++];
+            if (row == null)
+                return;
+
+            row.SetActive(true);
 
             Component text = FindText(row);
             SetText(text, label());
@@ -514,16 +520,48 @@ namespace RemotePlayEnhanced
             });
         }
 
-        private static void ClearRows()
+        /// <summary>
+        /// Reset the page: every cloned button goes inactive, then AddRow hands
+        /// them out again from the top. The buttons themselves are never cloned
+        /// or destroyed, so their layout, size and navigation stay exactly as the
+        /// vanilla pause menu built them.
+        /// </summary>
+        private static void HideRows()
         {
-            for (int i = 0; i < Rows.Count; i++)
-            {
-                if (Rows[i].GameObject == null)
-                    continue;
-                Rows[i].GameObject.SetActive(false);
-                UnityEngine.Object.Destroy(Rows[i].GameObject);
-            }
             Rows.Clear();
+            _rowCursor = 0;
+
+            for (int i = 0; i < RowButtons.Count; i++)
+            {
+                if (RowButtons[i] != null)
+                    RowButtons[i].SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// The pause menu's own buttons, in sibling order. A button can sit
+        /// directly under the column or inside a wrapper; both are used.
+        /// </summary>
+        private static void CollectRows(GameObject panel)
+        {
+            RowButtons.Clear();
+
+            if (_buttonType == null)
+                return;
+
+            for (int i = 0; i < panel.transform.childCount; i++)
+            {
+                GameObject child = panel.transform.GetChild(i).gameObject;
+                if (child.GetComponent(_buttonType) != null)
+                {
+                    RowButtons.Add(child);
+                    continue;
+                }
+
+                Component inner = child.GetComponentInChildren(_buttonType, true);
+                if (inner != null)
+                    RowButtons.Add(inner.gameObject);
+            }
         }
 
         private static void RefreshLabels()
@@ -544,37 +582,6 @@ namespace RemotePlayEnhanced
         }
 
         // -------------------------------------------------------------- helpers
-
-        /// <summary>
-        /// One-shot measurement of how the vanilla column spaces its buttons, used
-        /// only when the column has no layout group.
-        /// </summary>
-        private static void MeasureRows(GameObject panel, GameObject template)
-        {
-            _hasLayoutGroup = _layoutGroupType != null
-                              && panel.GetComponent(_layoutGroupType) != null;
-
-            _rowWorldOrigin = template.transform.position;
-            _rowWorldStep = 0f;
-
-            if (_buttonType == null)
-                return;
-
-            Component[] buttons = panel.GetComponentsInChildren(_buttonType, true);
-            if (buttons.Length > 1)
-            {
-                float step = buttons[1].transform.position.y - buttons[0].transform.position.y;
-                if (Mathf.Abs(step) > 1f)
-                    _rowWorldStep = step;
-            }
-
-            if (Mathf.Abs(_rowWorldStep) < 1f)
-            {
-                RectTransform rect = template.GetComponent<RectTransform>();
-                float height = rect == null ? 40f : rect.rect.height;
-                _rowWorldStep = -(height > 1f ? height : 40f) - 8f;
-            }
-        }
 
         private static float NextFloat(float current, float[] presets)
         {
@@ -656,35 +663,6 @@ namespace RemotePlayEnhanced
             {
                 // Navigation stays as cloned; selection still works by mouse.
             }
-        }
-
-        private static bool IsSelfOrAncestorOf(Transform candidate, Transform target)
-        {
-            Transform current = target;
-            while (current != null)
-            {
-                if (current == candidate)
-                    return true;
-                current = current.parent;
-            }
-            return false;
-        }
-
-        private static GameObject FindRowObject(GameObject root)
-        {
-            if (root == null || _buttonType == null)
-                return null;
-
-            for (int i = 0; i < root.transform.childCount; i++)
-            {
-                GameObject child = root.transform.GetChild(i).gameObject;
-                if (child.GetComponent(_buttonType) != null)
-                    return child;
-            }
-
-            // Fall back to any descendant.
-            Component[] buttons = root.GetComponentsInChildren(_buttonType, true);
-            return buttons.Length == 0 ? null : buttons[0].gameObject;
         }
 
         private static Component FindText(GameObject go)

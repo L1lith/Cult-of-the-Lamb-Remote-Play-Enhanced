@@ -198,10 +198,10 @@ either convention changes, the feature reports `unavailable` and does nothing.
 
 The pause menu gains a `MOD SETTINGS` entry directly below the vanilla Settings
 button. It opens a page with four tabs — Co-op, Camera, Dialogue, Tithes — built
-by cloning the pause menu's own button column, so it uses the game's font,
-spacing and selectables. Confirm on the tab row cycles to the next tab; every
-other row toggles a feature or steps a value through presets, and each change is
-written to `config.cfg` immediately.
+from the pause menu's own cloned buttons, so it uses the game's font, spacing and
+selectables. Confirm on the tab row cycles to the next tab; every other row
+toggles a feature or steps a value through presets, and each change is written to
+`config.cfg` immediately.
 
 Cancel closes the page rather than the pause menu. The feature is off when
 `[Features] InGameSettings` is false, and it disables itself if the pause menu
@@ -213,6 +213,13 @@ fields it needs are missing.
 `app/src-tauri/resources/bundle/RemotePlayEnhanced/`. After a local
 `dotnet build`, copy the new DLL there as well as into the game folder, or the
 app's *Install / repair* will put the older bundle back.
+
+### Pause menu
+
+While the escape menu is open every player is held still: `PauseMenuState` skips
+`PlayerFarming.Update` for the live pause menu instance and stops the follower-UI
+patch from forcing `Time.timeScale` back to 1. The check reads the live menu
+object rather than a flag, so a menu closed by any path releases the players.
 
 ### Standalone loader
 

@@ -198,6 +198,7 @@ export const FEATURE_LABELS = {
   'bulk-tithes': 'Bulk tithes',
   'coop-land-purchase': 'Co-op land purchases',
   'in-game-settings': 'In-game settings menu',
+  'pause-holds-players': 'Pause holds players',
 };
 
 export const VALID_STATES = ['active', 'degraded', 'unavailable'];
