@@ -70,7 +70,7 @@ namespace RemotePlayEnhanced
         private static Component _injectedText;
         private static string _injectedLabel;
         private static Component _settingsButton;
-        private const float PanelWidth = 660f;
+        private const float PanelWidth = 820f;
         private const float RowHeight = 58f;
         private const float TabHeight = 44f;
         private const float TabGap = 8f;
@@ -110,6 +110,7 @@ namespace RemotePlayEnhanced
 
         private static bool _loggedFailure;
         private static bool _loggedPage;
+        private static bool _loggedFocus;
         private static readonly List<Row> Rows = new List<Row>(14);
 
         private static FieldInfo _settingsButtonField;
@@ -462,6 +463,20 @@ namespace RemotePlayEnhanced
             if (raycaster != null)
                 panel.AddComponent(raycaster);
 
+            // A dark plate behind the rows so the page reads as part of the menu
+            // rather than floating text over the world.
+            GameObject backdrop = new GameObject("Backdrop", _rectType, _imageType);
+            RectTransform backRect = (RectTransform)backdrop.transform;
+            backRect.SetParent(panel.transform, false);
+            backRect.anchorMin = Vector2.zero;
+            backRect.anchorMax = Vector2.one;
+            backRect.offsetMin = Vector2.zero;
+            backRect.offsetMax = Vector2.zero;
+            Component backImage = backdrop.GetComponent(_imageType);
+            SetColor(backImage, new Color(0.05f, 0.04f, 0.04f, 0.72f));
+            SetMember(backImage, "raycastTarget", false);
+            backdrop.SetActive(true);
+
             panel.SetActive(true);
             return panel;
         }
@@ -543,7 +558,11 @@ namespace RemotePlayEnhanced
             {
                 _loggedPage = true;
                 Plugin.Log.LogInfo(
-                    "InGameSettings: page built " + Rows.Count + " rows from scratch.");
+                    "InGameSettings: page built " + Rows.Count + " rows from scratch; focus"
+                    + " navigator=" + (Navigator() != null ? "yes" : "no")
+                    + " mm=" + (_mmSelectableType != null ? "yes" : "no")
+                    + " player=" + (LocalPlayer() != null ? "yes" : "no")
+                    + " changeSelection=" + (_changeSelection != null ? "yes" : "no"));
             }
 
             Select(Rows[0].GameObject);
@@ -780,7 +799,7 @@ namespace RemotePlayEnhanced
                 bool current = i == _tab;
                 Component tabText = FindText(button);
                 SetText(tabText, current ? "[ " + TabNames[i] + " ]" : TabNames[i]);
-                SetMember(tabText, "fontSize", 20f);
+                SetMember(tabText, "fontSize", 24f);
                 SetMember(tabText, "enableWordWrapping", false);
 
                 TabButtons.Add(button.GetComponent(_buttonType));
@@ -1260,6 +1279,14 @@ namespace RemotePlayEnhanced
                     return false;
 
                 _changeSelection.Invoke(navigator, new object[] { mm });
+
+                if (!_loggedFocus)
+                {
+                    _loggedFocus = true;
+                    Plugin.Log.LogInfo(
+                        "InGameSettings: focus handed to the navigator on " + go.name);
+                }
+
                 return true;
             }
             catch (Exception)
@@ -1282,6 +1309,24 @@ namespace RemotePlayEnhanced
             catch (Exception)
             {
                 _localPlayer = null;
+            }
+
+            if (_localPlayer == null && _playerFarmingType != null)
+            {
+                // In co-op the static Instance can be null for a moment; the
+                // roster is the reliable source.
+                try
+                {
+                    FieldInfo players = FindField(_playerFarmingType, "players");
+                    System.Collections.IList list =
+                        players == null ? null : players.GetValue(null) as System.Collections.IList;
+                    if (list != null && list.Count > 0)
+                        _localPlayer = list[0];
+                }
+                catch (Exception)
+                {
+                    // Leave it null.
+                }
             }
 
             return _localPlayer;
