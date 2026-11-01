@@ -70,8 +70,11 @@ namespace RemotePlayEnhanced
         private static Component _injectedText;
         private static string _injectedLabel;
         private static Component _settingsButton;
+        private const float PanelWidth = 660f;
         private const float RowHeight = 58f;
-        private const float RowGap = 6f;
+        private const float TabHeight = 44f;
+        private const float TabGap = 8f;
+        private const float Padding = 14f;
 
         private static readonly Color NormalColor = new Color(0.10f, 0.09f, 0.08f, 0.55f);
         private static readonly Color HighlightColor = new Color(0.62f, 0.14f, 0.13f, 0.92f);
@@ -79,8 +82,10 @@ namespace RemotePlayEnhanced
         private static readonly Color TextColor = new Color(0.96f, 0.93f, 0.87f, 1f);
 
         private static PropertyInfo _navigationProperty;
+        private static MethodInfo _selectMethod;
         private static PropertyInfo _currentSelectedProperty;
         private static GameObject _panel;
+        private static readonly List<Component> TabButtons = new List<Component>(8);
         private static GameObject _vanillaColumn;
         private static Type _rectType;
         private static Type _imageType;
@@ -131,6 +136,7 @@ namespace RemotePlayEnhanced
                 }
 
                 _onClickProperty = FindProperty(_buttonType, "onClick");
+                _selectMethod = FindMethod(_buttonType, "Select");
                 _tmpTextProperty = FindProperty(_tmpTextType, "text");
 
                 Type eventSystem = FindType("UnityEngine.EventSystems.EventSystem");
@@ -418,17 +424,21 @@ namespace RemotePlayEnhanced
             GameObject panel = new GameObject("RPE_ModSettingsPanel", _rectType);
             RectTransform rect = (RectTransform)panel.transform;
             rect.SetParent(canvas, false);
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(0f, 0.5f);
-            rect.pivot = new Vector2(0f, 0.5f);
-            rect.anchoredPosition = new Vector2(70f, 30f);
-            rect.sizeDelta = new Vector2(620f, 600f);
-            // A nested canvas with override sorting keeps the page above the
-            // pause menu's own content, whatever canvas it draws on.
-            Component canvasComponent = panel.AddComponent(
-                AccessTools.TypeByName("UnityEngine.Canvas"));
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(0f, 1f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(60f, -60f);
+            rect.sizeDelta = new Vector2(PanelWidth, 520f);
+
+            Component canvasComponent = panel.AddComponent(FindType("UnityEngine.Canvas"));
             SetMember(canvasComponent, "overrideSorting", true);
             SetMember(canvasComponent, "sortingOrder", 32760);
+
+            // A nested canvas needs its own raycaster or the mouse cannot click
+            // anything drawn inside it.
+            Type raycaster = FindType("UnityEngine.UI.GraphicRaycaster");
+            if (raycaster != null)
+                panel.AddComponent(raycaster);
 
             panel.SetActive(true);
             return panel;
@@ -473,8 +483,7 @@ namespace RemotePlayEnhanced
                 return;
 
             HideRows();
-
-            AddRow(() => "TAB  " + TabNames[_tab] + "   (confirm: next tab)", CycleTab);
+            BuildTabs();
 
             switch (_tab)
             {
@@ -496,6 +505,7 @@ namespace RemotePlayEnhanced
             }
 
             AddRow(() => "BACK", ClosePanel);
+            ResizePanel();
 
             if (Rows.Count == 0)
             {
@@ -650,22 +660,21 @@ namespace RemotePlayEnhanced
                 return;
 
             int index = Rows.Count;
+            GameObject row = CloneVanillaButton("RPE_Row_" + index, action);
 
-            GameObject row = new GameObject(
-                "RPE_Row_" + index, _rectType, _imageType, _buttonType);
             RectTransform rect = (RectTransform)row.transform;
-            rect.SetParent(_panel.transform, false);
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.sizeDelta = new Vector2(0f, RowHeight - RowGap);
-            rect.anchoredPosition = new Vector2(0f, -(index * RowHeight) - RowGap * 0.5f);
+            rect.offsetMin = new Vector2(Padding, 0f);
+            rect.offsetMax = new Vector2(-Padding, 0f);
+            rect.sizeDelta = new Vector2(rect.sizeDelta.x, RowHeight - 6f);
+            rect.anchoredPosition = new Vector2(
+                0f, -(Padding + TabHeight + TabGap + index * RowHeight));
 
-            Component image = row.GetComponent(_imageType);
-            SetColor(image, NormalColor);
-            SetMember(image, "raycastTarget", false);
+            Component text = FindText(row);
+            SetText(text, label());
 
-            Component text = BuildText(row.transform, label());
             Rows.Add(new Row
             {
                 GameObject = row,
@@ -673,74 +682,26 @@ namespace RemotePlayEnhanced
                 Label = label,
                 Run = action,
             });
-
-            Component button = row.GetComponent(_buttonType);
-            ConfigureButton(button, image, index, action);
-            row.SetActive(true);
-        }
-
-        private static Component BuildText(Transform parent, string value)
-        {
-            GameObject go = new GameObject("Text", _rectType, _tmpType);
-            RectTransform rect = (RectTransform)go.transform;
-            rect.SetParent(parent, false);
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = new Vector2(18f, 0f);
-            rect.offsetMax = new Vector2(-18f, 0f);
-
-            Component text = go.GetComponent(_tmpType);
-            SetText(text, value);
-            SetMember(text, "fontSize", 26f);
-            SetMember(text, "raycastTarget", false);
-            SetMember(text, "enableWordWrapping", false);
-            SetMember(text, "color", TextColor);
-            ApplyFont(text);
-            ApplyAlignment(text);
-            go.SetActive(true);
-            return text;
-        }
-
-        private static void ConfigureButton(
-            Component button, Component image, int index, Action action)
-        {
-            if (button == null)
-                return;
-
-            SetMember(button, "targetGraphic", image);
-            if (_buttonTransitionProperty != null && _transitionType != null)
-                SetMember(button, "transition", Enum.ToObject(_transitionType, 1)); // ColorTint
-
-            if (_buttonColorsProperty != null && _colorBlockType != null)
-            {
-                object colors = Activator.CreateInstance(_colorBlockType);
-                SetField(colors, "normalColor", NormalColor);
-                SetField(colors, "highlightedColor", HighlightColor);
-                SetField(colors, "pressedColor", PressedColor);
-                SetField(colors, "selectedColor", HighlightColor);
-                SetField(colors, "disabledColor", NormalColor);
-                SetField(colors, "colorMultiplier", 1f);
-                SetField(colors, "fadeDuration", 0.05f);
-                _buttonColorsProperty.SetValue(button, colors, null);
-            }
-
-            WireClick(button, new RowClick { Run = action });
         }
 
         /// <summary>
-        /// One object per row so the click delegate carries its own action. A
-        /// plain Action cannot be bound to a UnityEvent without capturing.
+        /// Each row is a copy of the pause menu's own settings button, so sprite,
+        /// outline, font and press animation are the game's, not an approximation.
+        /// Instantiate does not copy runtime listeners and Wire clears the list, so
+        /// a clone can only ever run our action.
         /// </summary>
-        private sealed class RowClick
+        private static GameObject CloneVanillaButton(string name, Action action)
         {
-            internal Action Run;
+            GameObject go = UnityEngine.Object.Instantiate(
+                _settingsButton.gameObject, _panel.transform, false);
+            go.name = name;
+            go.SetActive(true);
 
-            internal void Invoke()
+            Wire(go, () =>
             {
                 try
                 {
-                    if (Run != null)
-                        Run();
+                    action();
                 }
                 catch (Exception e)
                 {
@@ -748,34 +709,110 @@ namespace RemotePlayEnhanced
                 }
 
                 RefreshLabels();
+            });
+
+            return go;
+        }
+
+        private static void BuildTabs()
+        {
+            int count = TabNames.Length;
+            float width = (PanelWidth - Padding * 2f - TabGap * (count - 1)) / count;
+
+            for (int i = 0; i < count; i++)
+            {
+                int tab = i;
+                GameObject button = CloneVanillaButton("RPE_Tab_" + i, () =>
+                {
+                    _tab = tab;
+                    BuildPage();
+                    Select(Rows.Count > 0 ? Rows[0].GameObject : null);
+                });
+
+                RectTransform rect = (RectTransform)button.transform;
+                rect.anchorMin = new Vector2(0f, 1f);
+                rect.anchorMax = new Vector2(0f, 1f);
+                rect.pivot = new Vector2(0f, 1f);
+                rect.sizeDelta = new Vector2(width, TabHeight);
+                rect.anchoredPosition = new Vector2(
+                    Padding + i * (width + TabGap), -Padding);
+
+                bool current = i == _tab;
+                SetText(
+                    FindText(button),
+                    current ? "[ " + TabNames[i] + " ]" : TabNames[i]);
+
+                TabButtons.Add(button.GetComponent(_buttonType));
             }
         }
 
-        private static void WireClick(Component button, RowClick click)
+        private static void ResizePanel()
         {
-            if (_onClickProperty == null)
+            if (_panel == null)
+                return;
+
+            float height = Padding * 2f + TabHeight + TabGap
+                           + Rows.Count * RowHeight + 8f;
+            RectTransform rect = (RectTransform)_panel.transform;
+            rect.sizeDelta = new Vector2(PanelWidth, height);
+        }
+
+        /// <summary>
+        /// Navigation we own end to end: left/right walks the tab strip, down
+        /// enters the list, and up from the first row returns to the current tab.
+        /// </summary>
+        private static void ChainRows()
+        {
+            int tabs = TabButtons.Count;
+            for (int i = 0; i < tabs; i++)
+            {
+                Link(
+                    TabButtons[i],
+                    TabButtons[(i - 1 + tabs) % tabs],
+                    Rows.Count > 0 ? Rows[0].GameObject.GetComponent(_buttonType) : null,
+                    TabButtons[(i + 1) % tabs],
+                    null);
+            }
+
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                Component up = i == 0
+                    ? TabAt(_tab)
+                    : Rows[i - 1].GameObject.GetComponent(_buttonType);
+                Component down = i == Rows.Count - 1
+                    ? Rows[0].GameObject.GetComponent(_buttonType)
+                    : Rows[i + 1].GameObject.GetComponent(_buttonType);
+
+                Link(Rows[i].GameObject.GetComponent(_buttonType), null, down, null, up);
+            }
+        }
+
+        private static Component TabAt(int index)
+        {
+            return index < 0 || index >= TabButtons.Count ? null : TabButtons[index];
+        }
+
+        private static void Link(
+            Component selectable,
+            Component left,
+            Component down,
+            Component right,
+            Component up)
+        {
+            if (selectable == null || _navigationProperty == null)
                 return;
 
             try
             {
-                object onClick = _onClickProperty.GetValue(button, null);
-                if (onClick == null)
-                    return;
+                object nav = Activator.CreateInstance(_navigationProperty.PropertyType);
+                if (_navigationModeType != null)
+                    SetField(nav, "mode", Enum.ToObject(_navigationModeType, 4)); // Explicit
 
-                Type actionType = AccessTools.TypeByName("UnityEngine.Events.UnityAction");
-                if (actionType == null)
-                    return;
-
-                MethodInfo add = onClick.GetType().GetMethod("AddListener");
-                if (add == null)
-                    return;
-
-                Delegate handler = Delegate.CreateDelegate(
-                    actionType,
-                    click,
-                    typeof(RowClick).GetMethod(
-                        "Invoke", BindingFlags.Instance | BindingFlags.NonPublic));
-                add.Invoke(onClick, new object[] { handler });
+                SetField(nav, "selectOnUp", up);
+                SetField(nav, "selectOnDown", down);
+                SetField(nav, "selectOnLeft", left);
+                SetField(nav, "selectOnRight", right);
+                _navigationProperty.SetValue(selectable, nav, null);
             }
             catch (Exception e)
             {
@@ -784,52 +821,7 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// Our own rows only, so an explicit up/down loop is safe here.
-        /// </summary>
-        private static void ChainRows()
-        {
-            if (Rows.Count == 0)
-                return;
-
-            for (int i = 0; i < Rows.Count; i++)
-            {
-                Component button = Rows[i].GameObject.GetComponent(_buttonType);
-                if (button == null)
-                    continue;
-
-                try
-                {
-                    object nav = Activator.CreateInstance(
-                        _navigationProperty.PropertyType);
-                    if (_navigationModeType != null)
-                    {
-                        SetField(nav, "mode", Enum.ToObject(_navigationModeType, 4)); // Explicit
-                    }
-
-                    SetField(nav, "selectOnUp", SelectableAt(i == 0 ? Rows.Count - 1 : i - 1));
-                    SetField(nav, "selectOnDown", SelectableAt(i == Rows.Count - 1 ? 0 : i + 1));
-                    SetField(nav, "selectOnLeft", null);
-                    SetField(nav, "selectOnRight", null);
-                    _navigationProperty.SetValue(button, nav, null);
-                }
-                catch (Exception e)
-                {
-                    LogOnce(e);
-                }
-            }
-        }
-
-        private static Component SelectableAt(int index)
-        {
-            if (index < 0 || index >= Rows.Count)
-                return null;
-
-            GameObject row = Rows[index].GameObject;
-            return row == null ? null : row.GetComponent(_buttonType);
-        }
-
-        /// <summary>
-        /// Reset the page to a clean slate: every row is destroyed.
+        /// Reset the page to a clean slate: rows and tabs are destroyed.
         /// </summary>
         private static void HideRows()
         {
@@ -841,8 +833,17 @@ namespace RemotePlayEnhanced
                     UnityEngine.Object.Destroy(Rows[i].GameObject);
                 }
             }
-
             Rows.Clear();
+
+            for (int i = 0; i < TabButtons.Count; i++)
+            {
+                Component tab = TabButtons[i];
+                if (tab == null)
+                    continue;
+                tab.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(tab.gameObject);
+            }
+            TabButtons.Clear();
         }
 
         private static void RefreshLabels()
@@ -1060,27 +1061,40 @@ namespace RemotePlayEnhanced
 
         private static void Select(GameObject go)
         {
-            if (go == null || _setSelectedGameObject == null || _eventSystemCurrent == null)
+            if (go == null)
+                return;
+
+            // Selectable.Select() goes through the EventSystem itself and cannot
+            // miss because an overload signature changed.
+            try
+            {
+                Component button = _buttonType == null ? null : go.GetComponent(_buttonType);
+                if (button != null && _selectMethod != null)
+                {
+                    _selectMethod.Invoke(button, null);
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                // Fall back to the explicit EventSystem call below.
+            }
+
+            if (_setSelectedGameObject == null || _eventSystemCurrent == null)
                 return;
 
             try
             {
-                object eventSystem = _eventSystemCurrent.GetValue(null, null);
-                if (eventSystem == null)
-                    return;
-                _setSelectedGameObject.Invoke(eventSystem, new object[] { go });
+                object system = _eventSystemCurrent.GetValue(null, null);
+                if (system != null)
+                    _setSelectedGameObject.Invoke(system, new object[] { go });
             }
             catch (Exception)
             {
-                // Selection is a convenience; the mouse still works.
+                // Selection is a convenience.
             }
         }
 
-        /// <summary>
-        /// The clone's own Start may re-localise the label a frame later, so the
-        /// labels are re-applied while the page is open. This is a few string
-        /// compares, not a scene scan.
-        /// </summary>
         internal static void Tick()
         {
             if (!Active || (_injectedButton == null && !_open))
@@ -1106,9 +1120,8 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// The pause menu's own navigator keeps a current selectable and may pull
-        /// the cursor back to one of its (now hidden) buttons. If the selection
-        /// has left the page, put it back on the first row.
+        /// The pause menu's own navigator may pull the cursor back to one of its
+        /// buttons. If the selection has left the page, put it back on a row.
         /// </summary>
         private static void EnsureSelection()
         {
@@ -1125,9 +1138,17 @@ namespace RemotePlayEnhanced
                     return;
 
                 object current = _currentSelectedProperty.GetValue(system, null);
+                GameObject selected = current as GameObject;
+
                 for (int i = 0; i < Rows.Count; i++)
                 {
-                    if (Rows[i].GameObject == current as GameObject)
+                    if (Rows[i].GameObject == selected)
+                        return;
+                }
+
+                for (int i = 0; i < TabButtons.Count; i++)
+                {
+                    if (TabButtons[i] != null && TabButtons[i].gameObject == selected)
                         return;
                 }
 

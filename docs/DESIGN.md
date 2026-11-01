@@ -382,103 +382,21 @@ Instead the pause menu grows one entry:
   (a `UnityEngine.UI.Button`) whose label is `TMPro.TMP_Text`. The mod clones
   that GameObject, renames it, inserts it at the next sibling index — directly
   below Settings — clears the clone's click listeners and wires its own.
-- Opening it borrows the pause menu's **own buttons**: used ones are relabelled in
-  place, unused ones are hidden, and `Button.Press` is intercepted so their vanilla
-  `onClick` is skipped while the page is up. Closing restores every label and
-  visibility, and the handlers were never touched, so the menu comes back intact.
-  Layout, highlight animation and navigation are therefore the menu's own rather
-  than an approximation.
-- Two earlier attempts are worth remembering: instantiating rows from one cloned
-  template produced an empty page (a template lifted out of the layout group
-  carries no usable size or position), and cloning the column then rewriting
-  navigation put the highlight between two rows and left the cursor unable to
-  move. Borrowing the real buttons removes the whole problem.
-- Rows: a tab row that cycles on confirm, up to six option rows, and Back. If the
-  menu runs out of buttons the tab is truncated and the log says so; if the page
-  ends up with no rows at all it closes itself and restores the vanilla menu.
-- Content covers every setting the mod has: the five feature toggles plus
-  `RESET ALL TO DEFAULTS`, the six camera values, the dialogue exit radius and
-  the three tithe values. Numeric rows step through presets that wrap, so every
-  value is reachable with one button. `InGameSettings` itself is deliberately
-  not in the page -- switching it off from inside would remove the page. Four tabs: Co-op (the five feature toggles),
-  Camera (six presets), Dialogue (exit radius) and Tithes (radius, cooldown,
-  key).
-- Navigation is forced to `Selectable.Navigation.Mode.Automatic` on every row,
-  because the clone would otherwise keep serialised links into the vanilla
-  column.
-- `UIPauseMenuController.OnCancelButtonInput` is prefixed: while the page is
-  open, cancel closes the page instead of the pause menu. `UIMenuBase.Hide`
-  gets a postfix that resets the state when the menu closes for any reason.
-- Labels are re-applied every 250 ms while the page is open: the cloned
-  `Start` can re-localise the text a frame after it is set.
-
-Every change is written to `config.cfg` immediately through the mod's own
-`ModConfig.Save`. All toggles are read live by their features — the land
-purchase hooks consult the setting rather than only the install result, and the
-split director, hot-join, dialogue and tithe code already re-read it per tick.
-Patches stay installed when a feature is switched off; they check the setting
-and do nothing.
-
-Escape hatch: `[Features] InGameSettings = false` skips the whole feature, so a
-misbehaving clone cannot trap anyone in the pause menu. If `_settingsButton`,
-`TMP_Text` or the click hook cannot be resolved, the feature reports
-`unavailable` and the pause menu is left untouched.
-
-## 8.4 Pause menu holds the players
-
-Vanilla keeps players still behind the escape menu through its own input gating,
-which the co-op work works around: dialogue no-freeze keeps players active during
-conversations, the local follower UI forces `Time.timeScale` back to 1, and the
-split director keeps ticking. The result is that a guest can walk around behind
-the open pause menu.
-
-`PauseMenuState` makes the rule explicit:
-
-- it remembers the live `UIPauseMenuController` instance from its `OnEnable` and
-  clears it from `OnHideStarted`;
-- `IsOpen` is evaluated against that instance every call
-  (`!= null && gameObject.activeInHierarchy`), so a menu destroyed or hidden by
-  another path can never leave the players frozen;
-- the three components that read gameplay input are skipped while it is open:
-  `PlayerFarming.Update` (attacks, abilities, state), `PlayerController.Update`
-  (walk, dodge, lunge -- movement is *not* in `PlayerFarming`) and
-  `Interactor.Update` (the interact button);
-- game time is pinned to 0 while it is open, saving the previous value and
-  restoring it as soon as the menu is gone, so followers, production and
-  anything else on scaled time stop too. The pin is applied inside the
-  `Time.timeScale` setter (prefix, `Priority.First`), not only once per frame:
-  setting the property from `Plugin.Update` was overwritten again by game code
-  that runs later in the same frame;
-- the follower-UI `Time.timeScale` prefix refuses to un-pause the world while it
-  is open;
-- the mod's own input and timer actions (auto hot-join, the bulk-tithe key) are
-  gated on `IsOpen`, so pressing a mod key cannot act behind the menu.
-
-Reported as `pause-holds-players` in `capabilities.json`.
-
-## 8.5 Everything is free
-
-`[Features] FreeEverything`, default off, shown under the `CHEATS` tab of the
-in-game page. Two halves, because the game splits the job:
-
-- **Affordability.** The game already has one switch for it: its own cheat
-  console field `CheatConsole.BuildingsFree`, read by fourteen call sites -- the
-  build menu, `UpgradeSystem` and `CultUpgradeData` (both upgrade systems), crown
-  abilities, the upgrade shop, the refinery, the kitchen meal menu, the
-  indulgence shop, the biome doors and the spider-web shops. Each returns true
-  immediately when it is set, so the mod sets that field instead of guessing at
-  every cost check.
-- **Payment.** A successful purchase still deducts, so every negative
-  `Inventory.ChangeItemQuantity` becomes a no-op while the setting is on. Costs
-  are therefore really free rather than merely affordable. The trade-off is
-  stated in the README: while this is on, nothing is ever consumed -- food,
-  fuel and quest deposits included.
-
-The field's previous value is captured when the setting turns on and restored
-when it turns off, so the mod never fights the game's own cheat console, and the
-inventory patch is skipped entirely while the setting is off.
-
-Reported as `everything-is-free` in `capabilities.json`.
+- Opening it hides the vanilla button column and draws a page on a nested canvas
+  (override sorting, its own `GraphicRaycaster`) anchored top-left.
+- The page is a **tab strip** of five buttons - Co-op, Camera, Dialogue, Tithes,
+  Cheats - above a list of rows. Left/right walks the strip, down enters the list,
+  up from the first row returns to the current tab. The current tab is shown in
+  brackets, so nothing relies on a label like "TAB CO-OP".
+- Each row is a **copy of the pause menu's own settings button**, so sprite,
+  outline, font and press animation are the game's. `Instantiate` copies no
+  runtime listeners and `Wire` clears the list, so a row can only run its own
+  action. Earlier attempts failed differently: rows instantiated from a template
+  had no usable size, borrowing the real buttons let vanilla handlers fire, and
+  hand-built Images looked nothing like the menu.
+- Focus goes through `Selectable.Select()` rather than a hand-resolved
+  `EventSystem` overload, and the tick puts focus back on the first row if it
+  leaves the page.
 
 ## 9. Version tolerance
 
