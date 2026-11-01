@@ -451,6 +451,30 @@ the open pause menu.
 
 Reported as `pause-holds-players` in `capabilities.json`.
 
+## 8.5 Everything is free
+
+`[Features] FreeEverything`, default off, shown under the `CHEATS` tab of the
+in-game page. Two halves, because the game splits the job:
+
+- **Affordability.** The game already has one switch for it: its own cheat
+  console field `CheatConsole.BuildingsFree`, read by fourteen call sites -- the
+  build menu, `UpgradeSystem` and `CultUpgradeData` (both upgrade systems), crown
+  abilities, the upgrade shop, the refinery, the kitchen meal menu, the
+  indulgence shop, the biome doors and the spider-web shops. Each returns true
+  immediately when it is set, so the mod sets that field instead of guessing at
+  every cost check.
+- **Payment.** A successful purchase still deducts, so every negative
+  `Inventory.ChangeItemQuantity` becomes a no-op while the setting is on. Costs
+  are therefore really free rather than merely affordable. The trade-off is
+  stated in the README: while this is on, nothing is ever consumed -- food,
+  fuel and quest deposits included.
+
+The field's previous value is captured when the setting turns on and restored
+when it turns off, so the mod never fights the game's own cheat console, and the
+inventory patch is skipped entirely while the setting is off.
+
+Reported as `everything-is-free` in `capabilities.json`.
+
 ## 9. Version tolerance
 
 Requirement: install on any version; if a game update breaks us, rerun the app
@@ -576,6 +600,7 @@ re-derive it.
 | The pause menu sets no `Time.timeScale` itself; gameplay is held by input gating the co-op patches bypass | `PauseMenuState` skips `PlayerFarming.Update` while the live pause menu is active |
 | Skipping `PlayerFarming.Update` alone still let followers and world timers run | `PauseMenuState` also pins `Time.timeScale` to 0 while the menu is up and restores the saved value afterwards |
 | The app carried the only settings UI | Settings moved into the pause-menu page; the app now only installs, launches, reports and uninstalls |
+| The game already ships a single affordability switch (`CheatConsole.BuildingsFree`, 14 readers) | Free mode sets the developers' own flag instead of patching each cost check, and adds a spend block on top |
 | The page clone was parented under the column it then hid | Instantiate into the column's parent so the clone is a sibling; a child clone is destroyed visually with its host |
 | Game code writes `Time.timeScale` after the mod's `Update`, so a once-per-frame pin was overwritten | Patch the setter with `Priority.First` and force 0 while the menu is live |
 | An incremental `dotnet build` silently reused a stale assembly after file times drifted | Check that the startup log's build id changed, or build with `-t:Rebuild` |
@@ -608,3 +633,5 @@ re-derive it.
     holds every setting, and the installer app's settings screen is gone.
 17. ✅ Pause holds the whole game: game time pinned to 0 through the setter,
     player updates skipped and mod hotkeys gated while the escape menu is open.
+18. ✅ Everything is free: `[Features] FreeEverything`, a `CHEATS` tab in the
+    in-game page, the game's own free-flag plus a block on every spend.

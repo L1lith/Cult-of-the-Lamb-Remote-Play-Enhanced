@@ -208,6 +208,10 @@ the config.
   size.
 - Dialogue: walk-away exit radius.
 - Tithes: radius, cooldown, collect key.
+- Cheats: **Everything is free**. While it is on, buildings, upgrades, crown
+  abilities, rituals, shop stock and meal menus cost nothing, and resources are
+  never deducted for anything -- food, fuel and quest deposits included. It is
+  off by default.
 
 Confirm on the tab row cycles to the next tab; every other row toggles a feature
 or steps a value through presets that wrap, and each change is written to

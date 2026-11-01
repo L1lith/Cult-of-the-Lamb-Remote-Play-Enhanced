@@ -35,7 +35,10 @@ namespace RemotePlayEnhanced
         private const string PanelName = "RPE_ModSettingsPanel";
         private const int LabelEnforceMs = 250;
 
-        private static readonly string[] TabNames = { "CO-OP", "CAMERA", "DIALOGUE", "TITHES" };
+        private static readonly string[] TabNames =
+        {
+            "CO-OP", "CAMERA", "DIALOGUE", "TITHES", "CHEATS",
+        };
 
         private static readonly float[] MergePresets = { 4f, 6f, 8f, 10f, 12f, 14f, 16f };
         private static readonly float[] SplitPresets = { 6f, 8f, 10f, 12f, 14f, 18f, 22f };
@@ -379,8 +382,11 @@ namespace RemotePlayEnhanced
                 case 2:
                     BuildDialoguePage();
                     break;
-                default:
+                case 3:
                     BuildTithePage();
+                    break;
+                default:
+                    BuildCheatsPage();
                     break;
             }
 
@@ -430,6 +436,11 @@ namespace RemotePlayEnhanced
         private static void BuildDialoguePage()
         {
             AddFloatCycle("Exit radius", Plugin.Settings.DialogueExitRadius, ExitRadiusPresets);
+        }
+
+        private static void BuildCheatsPage()
+        {
+            AddToggle("Everything is free", Plugin.Settings.FreeEverything);
         }
 
         private static void BuildTithePage()
@@ -509,6 +520,7 @@ namespace RemotePlayEnhanced
                 live.EnableBulkTithes.Value = defaults.EnableBulkTithes.Value;
                 live.EnableCoopLandPurchase.Value = defaults.EnableCoopLandPurchase.Value;
                 live.EnableInGameSettings.Value = defaults.EnableInGameSettings.Value;
+                live.FreeEverything.Value = defaults.FreeEverything.Value;
                 live.MergeDistance.Value = defaults.MergeDistance.Value;
                 live.SplitDistance.Value = defaults.SplitDistance.Value;
                 live.CameraTransitionMs.Value = defaults.CameraTransitionMs.Value;

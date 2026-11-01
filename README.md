@@ -95,6 +95,7 @@ Cult of the Lamb/
 | Co-op land purchases | Only the buyer is locked during the land reveal; the other players keep playing and the view stays full screen |
 | In-game mod settings | The only settings screen: MOD SETTINGS in the pause menu, every toggle and value inside, written to config.cfg live |
 | Pause holds everything | Game time pinned to 0, player updates skipped and mod hotkeys gated while the escape menu is open |
+| Everything is free | Optional cheat: no cost for buildings, upgrades, abilities, rituals or shops, and nothing is ever spent |
 
 COTLMP is **not** a dependency. If a `COTLMP` folder is present the mod disables
 its co-op patches so the two cannot fight over `CoopManager`.

@@ -116,6 +116,7 @@ namespace RemotePlayEnhanced
             BulkTitheFeature.Install(CotlmpPresent);
             LandPurchaseFeature.Install(CotlmpPresent);
             PauseMenuState.Install();
+            FreeEverythingFeature.Install();
             ModSettingsMenuFeature.Install();
             FollowerInteractionUiFeature.Install();
             CameraGuardFeature.Install();
@@ -169,6 +170,7 @@ namespace RemotePlayEnhanced
             try
             {
                 PauseMenuState.Tick();
+                FreeEverythingFeature.Tick();
 
                 // Nothing the mod does on a key press or on a timer may act while
                 // the pause menu is up: the world is held at time scale 0 and the
@@ -235,6 +237,7 @@ namespace RemotePlayEnhanced
             LandPurchaseFeature.Shutdown();
             ModSettingsMenuFeature.Shutdown();
             PauseMenuState.Shutdown();
+            FreeEverythingFeature.Shutdown();
 
             if (Log != null)
                 Log.Shutdown();
@@ -417,6 +420,12 @@ namespace RemotePlayEnhanced
                     !Settings.EnableCoopLandPurchase.Value
                         ? "disabled in config"
                         : (LandPurchaseFeature.Reason ?? "land purchase patches unavailable")),
+                new FeatureStatus(
+                    FreeEverythingFeature.Id,
+                    FreeEverythingFeature.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    FreeEverythingFeature.Reason ?? "free mode unavailable"),
                 new FeatureStatus(
                     PauseMenuState.Id,
                     PauseMenuState.Active

@@ -14,6 +14,7 @@ pub struct ModConfig {
     pub bulk_tithes: bool,
     pub coop_land_purchase: bool,
     pub in_game_settings: bool,
+    pub free_everything: bool,
     pub merge_distance: f64,
     pub split_distance: f64,
     pub transition_ms: i32,
@@ -35,6 +36,7 @@ impl Default for ModConfig {
             bulk_tithes: true,
             coop_land_purchase: true,
             in_game_settings: true,
+            free_everything: false,
             merge_distance: 8.0,
             split_distance: 10.0,
             transition_ms: 250,
@@ -93,6 +95,9 @@ impl ModConfig {
                 }
                 ("Features", "InGameSettings") => {
                     config.in_game_settings = parse_bool(value, config.in_game_settings);
+                }
+                ("Features", "FreeEverything") => {
+                    config.free_everything = parse_bool(value, config.free_everything);
                 }
                 ("Camera", "MergeDistance") => {
                     if let Ok(parsed) = value.parse() {
@@ -164,6 +169,7 @@ impl ModConfig {
              BulkTithes = {}\n\
              CoopLandPurchase = {}\n\
              InGameSettings = {}\n\
+             FreeEverything = {}\n\
              \n\
              [Camera]\n\
              MergeDistance = {}\n\
@@ -186,6 +192,7 @@ impl ModConfig {
             self.bulk_tithes,
             self.coop_land_purchase,
             self.in_game_settings,
+            self.free_everything,
             self.merge_distance,
             self.split_distance,
             self.transition_ms,
@@ -303,6 +310,7 @@ mod tests {
             "BulkTithes = true",
             "CoopLandPurchase = true",
             "InGameSettings = true",
+            "FreeEverything = false",
             "[Camera]",
             "SplitDistance = 10",
             "[Dialogue]",
