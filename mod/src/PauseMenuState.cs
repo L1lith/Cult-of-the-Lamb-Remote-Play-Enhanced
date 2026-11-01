@@ -39,6 +39,10 @@ namespace RemotePlayEnhanced
         private static bool _timeHeld;
         private static float _savedTimeScale = 1f;
         private static int _lastHoldLog;
+        private static int _playerSkips;
+        private static MethodInfo _setStateForAllPlayers;
+        private static bool _playersFrozen;
+        private static float _openedAt;
 
         internal static void Install()
         {
@@ -72,11 +76,22 @@ namespace RemotePlayEnhanced
                 // setting it once per frame was simply overwritten again.
                 MethodInfo setTimeScale = AccessTools.Method(
                     typeof(Time), "set_timeScale");
+                MethodInfo getDeltaTime = AccessTools.Method(
+                    typeof(Time), "get_deltaTime");
 
                 _harmony = new Harmony(Plugin.Guid + ".pause-state");
                 _harmony.Patch(
                     update,
                     prefix: new HarmonyMethod(Resolve("PlayerUpdatePrefix")));
+
+                MethodInfo playerFarmingType = AccessTools.Method(
+                    playerFarming, "SetStateForAllPlayers",
+                    new[]
+                    {
+                        typeof(int), typeof(bool),
+                        playerFarming,
+                    });
+                _setStateForAllPlayers = playerFarmingType;
                 _harmony.Patch(
                     onEnable,
                     postfix: new HarmonyMethod(Resolve("MenuEnabledPostfix")));
@@ -92,10 +107,24 @@ namespace RemotePlayEnhanced
                         setTimeScale,
                         prefix: new HarmonyMethod(Resolve("TimeScalePrefix")));
                 }
+                if (getDeltaTime != null)
+                {
+                    // Frame time is the lever that cannot be argued with: even if
+                    // the engine ignores the scale, everything that steps by
+                    // Time.deltaTime stands still. It waits a moment so the menu's
+                    // own open animation still plays.
+                    _harmony.Patch(
+                        getDeltaTime,
+                        postfix: new HarmonyMethod(Resolve("DeltaTimePostfix")));
+                }
 
                 Active = true;
                 Reason = "players hold still while the pause menu is open";
-                Plugin.Log.LogInfo("PauseState: " + Reason);
+                Plugin.Log.LogInfo(
+                    "PauseState: " + Reason
+                    + "; patches update=" + PatchCount(update)
+                    + " timeScale=" + PatchCount(setTimeScale)
+                    + " state=" + (_setStateForAllPlayers != null ? "yes" : "no"));
             }
             catch (Exception e)
             {
@@ -113,7 +142,12 @@ namespace RemotePlayEnhanced
 
         private static bool PlayerUpdatePrefix()
         {
-            return !(Active && IsOpen);
+            if (Active && IsOpen)
+            {
+                _playerSkips++;
+                return false;
+            }
+            return true;
         }
 
         /// <summary>
@@ -134,7 +168,10 @@ namespace RemotePlayEnhanced
 
             Component menu = __instance as Component;
             if (menu != null && _menuType.IsAssignableFrom(menu.GetType()))
+            {
                 _menu = menu;
+                _openedAt = Time.unscaledTime;
+            }
         }
 
         private static void MenuHiddenPostfix(object __instance)
@@ -171,6 +208,7 @@ namespace RemotePlayEnhanced
                 if (Time.timeScale != 0f)
                     Time.timeScale = 0f;
 
+                FreezePlayers(true);
                 LogHold();
                 return;
             }
@@ -180,6 +218,62 @@ namespace RemotePlayEnhanced
 
             _timeHeld = false;
             Time.timeScale = _savedTimeScale <= 0f ? 1f : _savedTimeScale;
+            FreezePlayers(false);
+        }
+
+        /// <summary>
+        /// The game's own "no input" state, the same one conversations use. This
+        /// holds the players even if the Update patch or the time scale does not
+        /// behave, and it is restored on close.
+        /// </summary>
+        private static void FreezePlayers(bool freeze)
+        {
+            if (_setStateForAllPlayers == null)
+                return;
+
+            if (freeze == _playersFrozen)
+                return;
+
+            try
+            {
+                _setStateForAllPlayers.Invoke(null, new object[] { freeze ? 13 : 0, false, null });
+                _playersFrozen = freeze;
+            }
+            catch (Exception)
+            {
+                // Best effort: the update patch still covers the common case.
+            }
+        }
+
+        private static int PatchCount(MethodInfo method)
+        {
+            try
+            {
+                Patches info = Harmony.GetPatchInfo(method);
+                return info == null || info.Prefixes == null ? 0 : info.Prefixes.Count;
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
+        /// <summary>
+        /// Zero frame time once the menu has finished opening. Everything that
+        /// advances by Time.deltaTime -- movement, followers, timers, tweens --
+        /// stops; the menu itself has already animated in by then.
+        /// </summary>
+        private static void DeltaTimePostfix(ref float __result)
+        {
+            if (!Active || !IsOpen)
+                return;
+
+            // 0.35 s is long enough for the pause menu's open animation and short
+            // enough that a player cannot act behind it.
+            if (Time.unscaledTime - _openedAt < 0.35f)
+                return;
+
+            __result = 0f;
         }
 
         private static void LogHold()
@@ -191,11 +285,14 @@ namespace RemotePlayEnhanced
 
             _lastHoldLog = now;
             Plugin.Log.LogInfo(
-                "PauseState: holding the game; timeScale=" + Time.timeScale);
+                "PauseState: holding the game; timeScale=" + Time.timeScale
+                + " skips=" + _playerSkips
+                + " frozen=" + _playersFrozen);
         }
 
         internal static void Shutdown()
         {
+            FreezePlayers(false);
             _menu = null;
 
             if (_timeHeld)

@@ -78,6 +78,14 @@ namespace RemotePlayEnhanced
         private static bool _loggedFailure;
         private static bool _loggedNoRows;
         private static bool _loggedPage;
+        private static PropertyInfo _interactableProperty;
+        private static FieldInfo _navModeField;
+        private static FieldInfo _navUpField;
+        private static FieldInfo _navDownField;
+        private static FieldInfo _navLeftField;
+        private static FieldInfo _navRightField;
+        private static readonly List<KeyValuePair<Component, bool>> DisabledSelectables =
+            new List<KeyValuePair<Component, bool>>(24);
         private static readonly List<Row> Rows = new List<Row>(14);
 
         private static FieldInfo _settingsButtonField;
@@ -128,6 +136,7 @@ namespace RemotePlayEnhanced
 
                 _onClickProperty = AccessTools.Property(_buttonType, "onClick");
                 _navigationProperty = AccessTools.Property(_selectableType, "navigation");
+                _interactableProperty = AccessTools.Property(_selectableType, "interactable");
 
                 _tmpTextType = AccessTools.TypeByName("TMPro.TMP_Text");
                 if (_tmpTextType != null)
@@ -316,6 +325,7 @@ namespace RemotePlayEnhanced
                 _tab = 0;
                 _vanillaColumn.SetActive(false);
 
+                DisableOtherSelectables();
                 BuildPage();
             }
             catch (Exception e)
@@ -332,6 +342,7 @@ namespace RemotePlayEnhanced
 
             _open = false;
             HideRows();
+            RestoreSelectables();
 
             if (_panel != null)
                 UnityEngine.Object.Destroy(_panel);
@@ -350,6 +361,7 @@ namespace RemotePlayEnhanced
         {
             _open = false;
             HideRows();
+            RestoreSelectables();
 
             if (_panel != null)
                 UnityEngine.Object.Destroy(_panel);
@@ -410,6 +422,7 @@ namespace RemotePlayEnhanced
                     + " cloned rows; showing " + Rows.Count + ".");
             }
 
+            ChainRows();
             Select(Rows[0].GameObject);
         }
 
@@ -586,6 +599,143 @@ namespace RemotePlayEnhanced
         /// or destroyed, so their layout, size and navigation stay exactly as the
         /// vanilla pause menu built them.
         /// </summary>
+        /// <summary>
+        /// The page is a vertical list and nothing else may take the cursor. The
+        /// cloned buttons inherit the pause menu's own navigation, which points
+        /// at the side column (Discord and friends), so every row gets an
+        /// explicit up/down chain and no left/right neighbour. That is what
+        /// stopped the selection drifting off to the right.
+        /// </summary>
+        private static void ChainRows()
+        {
+            if (_navigationProperty == null || _selectableType == null || Rows.Count == 0)
+                return;
+
+            if (_navModeField == null)
+            {
+                Type navType = _navigationProperty.PropertyType;
+                _navModeField = navType.GetField("mode");
+                _navUpField = navType.GetField("selectOnUp");
+                _navDownField = navType.GetField("selectOnDown");
+                _navLeftField = navType.GetField("selectOnLeft");
+                _navRightField = navType.GetField("selectOnRight");
+            }
+
+            if (_navModeField == null)
+                return;
+
+            try
+            {
+                for (int i = 0; i < Rows.Count; i++)
+                {
+                    Component selectable = SelectableAt(i);
+                    if (selectable == null)
+                        continue;
+
+                    object nav = _navigationProperty.GetValue(selectable, null);
+                    _navModeField.SetValue(
+                        nav, Enum.ToObject(_navModeField.FieldType, 4)); // Explicit
+
+                    int up = i == 0 ? Rows.Count - 1 : i - 1;
+                    int down = i == Rows.Count - 1 ? 0 : i + 1;
+                    if (_navUpField != null)
+                        _navUpField.SetValue(nav, SelectableAt(up));
+                    if (_navDownField != null)
+                        _navDownField.SetValue(nav, SelectableAt(down));
+                    if (_navLeftField != null)
+                        _navLeftField.SetValue(nav, null);
+                    if (_navRightField != null)
+                        _navRightField.SetValue(nav, null);
+
+                    _navigationProperty.SetValue(selectable, nav, null);
+                }
+            }
+            catch (Exception e)
+            {
+                LogOnce(e);
+            }
+        }
+
+        private static Component SelectableAt(int index)
+        {
+            if (index < 0 || index >= Rows.Count)
+                return null;
+
+            GameObject row = Rows[index].GameObject;
+            return row == null ? null : row.GetComponent(_selectableType);
+        }
+
+        /// <summary>
+        /// Nothing outside the page stays clickable or reachable while it is up:
+        /// the pause menu's other buttons (Discord, the social column) are
+        /// switched off and their state is restored on close.
+        /// </summary>
+        private static void DisableOtherSelectables()
+        {
+            if (_selectableType == null || _interactableProperty == null || _panel == null)
+                return;
+
+            if (DisabledSelectables.Count > 0)
+                return;
+
+            try
+            {
+                Component canvas = _panel.GetComponentInParent(typeof(Canvas));
+                Transform root = canvas == null
+                    ? _panel.transform.parent
+                    : canvas.transform;
+                if (root == null)
+                    return;
+
+                Component[] all = root.GetComponentsInChildren(_selectableType, true);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    Component selectable = all[i];
+                    if (selectable == null || selectable.transform.IsChildOf(_panel.transform))
+                        continue;
+
+                    bool interactable = _interactableProperty.GetValue(selectable, null) is bool on
+                                        && on;
+                    DisabledSelectables.Add(
+                        new KeyValuePair<Component, bool>(selectable, interactable));
+                    if (interactable)
+                        _interactableProperty.SetValue(selectable, false, null);
+                }
+            }
+            catch (Exception e)
+            {
+                LogOnce(e);
+            }
+        }
+
+        private static void RestoreSelectables()
+        {
+            if (_interactableProperty == null)
+            {
+                DisabledSelectables.Clear();
+                return;
+            }
+
+            for (int i = 0; i < DisabledSelectables.Count; i++)
+            {
+                Component selectable = DisabledSelectables[i].Key;
+                if (selectable == null)
+                    continue;
+
+                try
+                {
+                    _interactableProperty.SetValue(
+                        selectable, DisabledSelectables[i].Value, null);
+                }
+                catch (Exception)
+                {
+                    // The menu may be shutting down; nothing to restore.
+                }
+            }
+
+            DisabledSelectables.Clear();
+        }
+
         private static void HideRows()
         {
             Rows.Clear();
