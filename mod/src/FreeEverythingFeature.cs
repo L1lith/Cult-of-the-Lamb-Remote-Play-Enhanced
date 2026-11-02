@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -38,6 +39,8 @@ namespace RemotePlayEnhanced
         private static int _patched;
         private static bool _affordPatched;
         private static bool _quantityPatched;
+        private static bool _upgradesPatched;
+        private static bool _costPatched;
 
         internal static void Install()
         {
@@ -81,6 +84,58 @@ namespace RemotePlayEnhanced
                     {
                         Plugin.Log.LogWarning(
                             "FreeEverything: could not patch " + method + ": " + e.Message);
+                    }
+                }
+
+                // The divine inspiration tree never asks an ItemCost anything: the
+                // altar asks UpgradeSystem whether a node can be afforded, and it
+                // decides whether there is anything to show from the cost list. So
+                // the answers are forced, and each cost entry is zeroed in place
+                // rather than removed - a node with no costs at all is treated as
+                // nothing to offer, which is why the tree looked empty.
+                Type upgradeSystem = AccessTools.TypeByName("UpgradeSystem");
+                if (upgradeSystem != null)
+                {
+                    string[] checks =
+                    {
+                        "UserCanAffordUpgrade", "CanAffordRatauAbility", "CanAffordDoctrine",
+                    };
+
+                    foreach (string check in checks)
+                    {
+                        MethodInfo method = AccessTools.Method(upgradeSystem, check);
+                        if (method == null || method.ReturnType != typeof(bool))
+                            continue;
+
+                        try
+                        {
+                            _harmony.Patch(
+                                method,
+                                prefix: new HarmonyMethod(Resolve("AffordPrefix")));
+                            _upgradesPatched = true;
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogWarning(
+                                "FreeEverything: could not patch " + check + ": " + e.Message);
+                        }
+                    }
+
+                    MethodInfo getCost = AccessTools.Method(upgradeSystem, "GetCost");
+                    if (getCost != null)
+                    {
+                        try
+                        {
+                            _harmony.Patch(
+                                getCost,
+                                postfix: new HarmonyMethod(Resolve("CostPostfix")));
+                            _costPatched = true;
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogWarning(
+                                "FreeEverything: could not patch GetCost: " + e.Message);
+                        }
                     }
                 }
 
@@ -150,6 +205,8 @@ namespace RemotePlayEnhanced
                 Active = true;
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
                     + (_quantityPatched ? ", stock reads as plentiful" : "")
+                    + (_upgradesPatched ? ", upgrade checks answer yes" : "")
+                    + (_costPatched ? ", upgrade costs read as zero" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -193,6 +250,47 @@ namespace RemotePlayEnhanced
 
             if (__result < 999)
                 __result = 999;
+        }
+
+        /// <summary>
+        /// Zeroes the value of every cost entry the upgrade tree asks for, in
+        /// place: the node keeps its cost lines, so the altar still treats it as a
+        /// real upgrade, but none of them ask for anything.
+        /// </summary>
+        private static void CostPostfix(ref object __result)
+        {
+            if (!Enabled())
+                return;
+
+            IList costs = __result as IList;
+            if (costs == null)
+                return;
+
+            for (int i = 0; i < costs.Count; i++)
+            {
+                object entry = costs[i];
+                if (entry == null)
+                    continue;
+
+                try
+                {
+                    FieldInfo value = entry.GetType().GetField("CostValue");
+                    if (value == null)
+                        continue;
+
+                    if (value.FieldType == typeof(int))
+                        value.SetValue(entry, 0);
+                    else if (value.FieldType == typeof(float))
+                        value.SetValue(entry, 0f);
+
+                    // ItemCost is a struct: write the boxed copy back into the list.
+                    costs[i] = entry;
+                }
+                catch (Exception)
+                {
+                    // Leave this entry alone.
+                }
+            }
         }
 
         private static bool AffordPrefix(ref bool __result)
