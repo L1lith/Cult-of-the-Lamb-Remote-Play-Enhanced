@@ -38,6 +38,9 @@ namespace RemotePlayEnhanced
         /// <summary>How often the counters are topped up, in milliseconds.</summary>
         private const int RestockMs = 250;
 
+        /// <summary>Top temple level (CULT VI).</summary>
+        private const int HighestTempleLevel = 6;
+
         /// <summary>Highest upgrade tier index the tree has; opening all of them.</summary>
         private const int HighestTier = 5;
 
@@ -60,6 +63,8 @@ namespace RemotePlayEnhanced
         private static FieldInfo _historyField;
         private static PropertyInfo _dataManagerInstance;
         private static FieldInfo[] _treeTierFields = new FieldInfo[0];
+        private static FieldInfo _templeLevelField;
+        private static bool _templeLogged;
         private static bool _tierLogged;
         private static bool _applied;
         private static bool _refunding;
@@ -205,6 +210,15 @@ namespace RemotePlayEnhanced
                 // the cult/buildings tab, the DLC tab, and the player-upgrades tab
                 // (which is where CULT II..VI live). Raising only the first left the
                 // others reporting tier 1, so the card still said "Requires Tier 2".
+                // The centre line (CULT II, CULT III ...) is not a tree node: the
+                // progress nodes compare their level against DataManager.TempleLevel.
+                // It was left alone because a jump to the top softlocked the temple -
+                // but the softlock turned out to be the suppressed spend, so the level
+                // is stepped up one stage at a time now that spending is visible again.
+                _templeLevelField = dataManager == null
+                    ? null
+                    : AccessTools.Field(dataManager, "TempleLevel");
+
                 if (dataManager != null)
                 {
                     _treeTierFields = new[]
@@ -223,6 +237,7 @@ namespace RemotePlayEnhanced
                          + (_nodesPatched ? ", locked prerequisites ignored" : "")
                          + (_historyPatched ? ", building requirements pre-filled" : "")
                          + (CountTiers() > 0 ? ", upgrade tiers open (" + CountTiers() + ")" : "")
+                         + (_templeLevelField != null ? ", temple level stepping" : "")
                          + (_buildingsFreeField != null ? ", marked free" : "");
 
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
@@ -280,6 +295,7 @@ namespace RemotePlayEnhanced
             Stock(_abilityPointsProperty);
             Stock(_disciplePointsProperty);
             StockTier();
+            StepTempleLevel();
         }
 
         /// <summary>
@@ -359,6 +375,54 @@ namespace RemotePlayEnhanced
                             "FreeEverything: could not raise " + field.Name + ": "
                             + e.GetType().Name + ": " + e.Message);
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Raises the temple level by a single stage when it is below the top, rather
+        /// than jumping to it. The temple's upgrade is a world sequence with its own
+        /// animation; stepping lets each stage run and finish instead of asking for
+        /// five upgrades at once.
+        /// </summary>
+        private static void StepTempleLevel()
+        {
+            if (_templeLevelField == null || _dataManagerInstance == null)
+                return;
+
+            try
+            {
+                object instance = _dataManagerInstance.GetValue(null, null);
+                if (instance == null)
+                    return;
+
+                int current = ReadInt(_templeLevelField, instance);
+                if (current >= HighestTempleLevel)
+                    return;
+
+                Type fieldType = _templeLevelField.FieldType;
+                object value = fieldType.IsEnum
+                    ? Enum.ToObject(fieldType, current + 1)
+                    : Convert.ChangeType(current + 1, fieldType);
+
+                _templeLevelField.SetValue(instance, value);
+
+                if (!_templeLogged)
+                {
+                    _templeLogged = true;
+                    Plugin.Log.LogInfo(
+                        "FreeEverything: temple level " + current + " -> " + (current + 1)
+                        + " (" + fieldType.Name + ")");
+                }
+            }
+            catch (Exception e)
+            {
+                if (!_templeLogged)
+                {
+                    _templeLogged = true;
+                    Plugin.Log.LogWarning(
+                        "FreeEverything: could not step temple level: "
+                        + e.GetType().Name + ": " + e.Message);
                 }
             }
         }
