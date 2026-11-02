@@ -29,10 +29,14 @@ namespace RemotePlayEnhanced
         private static FieldInfo _holdProgressField;
         private static FieldInfo _holdBegunField;
         private static FieldInfo _previousHoldField;
+        private static FieldInfo _playersField;
+        private static FieldInfo _maxDurationField;
+        private static bool _resolvedLogged;
         private static FieldInfo _buildDurationField;
         private static PropertyInfo _buildDurationProperty;
         private static object _savedBuildDuration;
         private static bool _applied;
+        private static int _appliedCount;
         private static bool _buildPatched;
         private static Harmony _harmony;
         private static int _lastTick;
@@ -80,6 +84,29 @@ namespace RemotePlayEnhanced
                     ? null
                     : interaction.GetField(
                         "previousHoldValue", BindingFlags.NonPublic | BindingFlags.Instance);
+
+                // How long the hold lasts lives on the player, not the interaction.
+                Type playerFarming = AccessTools.TypeByName("PlayerFarming");
+                _playersField = playerFarming == null
+                    ? null
+                    : AccessTools.Field(playerFarming, "players");
+                _maxDurationField = playerFarming == null
+                    ? null
+                    : playerFarming.GetField(
+                        "maxDuration", BindingFlags.NonPublic | BindingFlags.Instance);
+
+                if (!_resolvedLogged)
+                {
+                    _resolvedLogged = true;
+                    Plugin.Log.LogInfo(
+                        "FastActions: resolved interactions=" + (_interactionsField != null ? "yes" : "no")
+                        + " progress=" + (_holdProgressField != null ? "yes" : "no")
+                        + " begun=" + (_holdBegunField != null ? "yes" : "no")
+                        + " hold=" + (_holdTimeField != null ? "yes" : "no")
+                        + " maxDuration=" + (_maxDurationField != null ? "yes" : "no")
+                        + " buildField=" + (_buildDurationField != null ? "yes" : "no")
+                        + " buildProperty=" + (_buildDurationProperty != null ? "yes" : "no"));
+                }
 
                 Type structuresData = AccessTools.TypeByName("StructuresData");
                 _buildDurationField = structuresData == null
@@ -196,7 +223,27 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                if (_maxDurationField != null && _playersField != null)
+                {
+                    IList players = _playersField.GetValue(null) as IList;
+                    if (players != null)
+                    {
+                        for (int i = 0; i < players.Count; i++)
+                        {
+                            if (players[i] != null)
+                                SetNumeric(_maxDurationField, players[i], HoldSeconds);
+                        }
+                    }
+                }
+
                 _applied = true;
+
+                if (_appliedCount++ == 0)
+                {
+                    Plugin.Log.LogInfo(
+                        "FastActions: applied (interactions=" + InteractionCount()
+                        + ", build=" + BuildValue() + ")");
+                }
             }
             catch (Exception e)
             {
@@ -240,6 +287,42 @@ namespace RemotePlayEnhanced
                 return;
 
             __result = 0;
+        }
+
+        private static int InteractionCount()
+        {
+            try
+            {
+                IList interactions = _interactionsField == null
+                    ? null
+                    : _interactionsField.GetValue(null) as IList;
+                return interactions?.Count ?? 0;
+            }
+            catch (Exception)
+            {
+                return -1;
+            }
+        }
+
+        private static string BuildValue()
+        {
+            try
+            {
+                if (_buildDurationField != null)
+                    return Convert.ToString(_buildDurationField.GetValue(null));
+
+                if (_buildDurationProperty != null)
+                {
+                    MethodInfo getter = _buildDurationProperty.GetGetMethod(true);
+                    return getter == null ? "?" : Convert.ToString(getter.Invoke(null, null));
+                }
+            }
+            catch (Exception)
+            {
+                // Fall through to the "unknown" answer.
+            }
+
+            return "n/a";
         }
 
         private static void SetNumeric(FieldInfo field, object instance, float value)

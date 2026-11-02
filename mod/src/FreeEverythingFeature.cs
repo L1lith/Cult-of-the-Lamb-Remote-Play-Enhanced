@@ -41,6 +41,7 @@ namespace RemotePlayEnhanced
         private static bool _quantityPatched;
         private static bool _upgradesPatched;
         private static bool _costPatched;
+        private static bool _pointsPatched;
 
         internal static void Install()
         {
@@ -87,13 +88,42 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                Type upgradeSystem = AccessTools.TypeByName("UpgradeSystem");
+
+                // The tree is gated on the point counters themselves: the altar
+                // hides "view upgrades" and the tree draws zero-point text in red
+                // when AbilityPoints is 0, whatever the nodes cost. Reporting
+                // plenty of points is what makes an upgrade look available.
+                if (upgradeSystem != null)
+                {
+                    foreach (string points in new[] { "AbilityPoints", "DisciplePoints" })
+                    {
+                        PropertyInfo property = AccessTools.Property(upgradeSystem, points);
+                        MethodInfo getter = property == null ? null : property.GetGetMethod(true);
+                        if (getter == null || getter.ReturnType != typeof(int))
+                            continue;
+
+                        try
+                        {
+                            _harmony.Patch(
+                                getter,
+                                postfix: new HarmonyMethod(Resolve("PointsPostfix")));
+                            _pointsPatched = true;
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogWarning(
+                                "FreeEverything: could not patch " + points + ": " + e.Message);
+                        }
+                    }
+                }
+
                 // The divine inspiration tree never asks an ItemCost anything: the
                 // altar asks UpgradeSystem whether a node can be afforded, and it
                 // decides whether there is anything to show from the cost list. So
                 // the answers are forced, and each cost entry is zeroed in place
                 // rather than removed - a node with no costs at all is treated as
                 // nothing to offer, which is why the tree looked empty.
-                Type upgradeSystem = AccessTools.TypeByName("UpgradeSystem");
                 if (upgradeSystem != null)
                 {
                     string[] checks =
@@ -207,6 +237,7 @@ namespace RemotePlayEnhanced
                     + (_quantityPatched ? ", stock reads as plentiful" : "")
                     + (_upgradesPatched ? ", upgrade checks answer yes" : "")
                     + (_costPatched ? ", upgrade costs read as zero" : "")
+                    + (_pointsPatched ? ", upgrade points read as plentiful" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -257,6 +288,20 @@ namespace RemotePlayEnhanced
         /// place: the node keeps its cost lines, so the altar still treats it as a
         /// real upgrade, but none of them ask for anything.
         /// </summary>
+        /// <summary>
+        /// The tree's "is anything available" answer and its red/grey text both
+        /// come from these counters, so they report a healthy stock while the
+        /// setting is on. The real value is untouched on disk: only reads lie.
+        /// </summary>
+        private static void PointsPostfix(ref int __result)
+        {
+            if (!Enabled())
+                return;
+
+            if (__result < 999)
+                __result = 999;
+        }
+
         private static void CostPostfix(ref object __result)
         {
             if (!Enabled())
