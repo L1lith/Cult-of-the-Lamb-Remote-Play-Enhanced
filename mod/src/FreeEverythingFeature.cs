@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -44,6 +45,11 @@ namespace RemotePlayEnhanced
         private static PropertyInfo _disciplePointsProperty;
         private static PropertyInfo _dataManagerInstance;
         private static FieldInfo _upgradeTreeTierField;
+        private static Type _nodeType;
+        private static FieldInfo _requiresUpgradeField;
+        private static PropertyInfo _nodeUpgradeProperty;
+        private static PropertyInfo _unlockedUpgradesProperty;
+        private static bool _nodesPatched;
 
         internal static void Install()
         {
@@ -115,6 +121,59 @@ namespace RemotePlayEnhanced
                 _upgradeTreeTierField = dataManager == null
                     ? null
                     : AccessTools.Field(dataManager, "CurrentUpgradeTreeTier");
+
+                // Nodes gate themselves on the chain of upgrades that must come
+                // before them, so with only the tiers opened the deeper cult
+                // upgrades stay shut. Availability is forced while the setting is
+                // on, and clicking a node first unlocks everything above it so the
+                // chain stays coherent afterwards.
+                _nodeType = AccessTools.TypeByName("Lamb.UI.UpgradeTreeNode");
+                if (_nodeType != null)
+                {
+                    _requiresUpgradeField = _nodeType.GetField(
+                        "requiresUpgrade",
+                        BindingFlags.NonPublic | BindingFlags.Instance);
+                    _nodeUpgradeProperty = AccessTools.Property(_nodeType, "Upgrade");
+
+                    MethodInfo isAvailable = AccessTools.Method(_nodeType, "IsAvailable");
+                    MethodInfo onClicked = AccessTools.Method(_nodeType, "OnButtonClicked");
+
+                    if (isAvailable != null)
+                    {
+                        try
+                        {
+                            _harmony.Patch(
+                                isAvailable,
+                                prefix: new HarmonyMethod(Resolve("NodeAvailablePrefix")));
+                            _nodesPatched = true;
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogWarning(
+                                "FreeEverything: could not patch node availability: " + e.Message);
+                        }
+                    }
+
+                    if (onClicked != null)
+                    {
+                        try
+                        {
+                            _harmony.Patch(
+                                onClicked,
+                                prefix: new HarmonyMethod(Resolve("UnlockAncestorsPrefix")));
+                            _nodesPatched = true;
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.Log.LogWarning(
+                                "FreeEverything: could not patch node click: " + e.Message);
+                        }
+                    }
+                }
+
+                _unlockedUpgradesProperty = upgradeSystem == null
+                    ? null
+                    : AccessTools.Property(upgradeSystem, "UnlockedUpgrades");
 
                 _pointsPatched = (_abilityPointsProperty != null
                                   && _abilityPointsProperty.CanWrite)
@@ -189,6 +248,7 @@ namespace RemotePlayEnhanced
                     + (_quantityPatched ? ", stock reads as plentiful" : "")
                     + (_pointsPatched ? ", upgrade points kept stocked" : "")
                     + (_upgradeTreeTierField != null ? ", upgrade tiers open" : "")
+                    + (_nodesPatched ? ", upgrade nodes unlock freely" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -269,6 +329,89 @@ namespace RemotePlayEnhanced
 
         /// <summary>Highest upgrade tier index the tree has; opening all of them.</summary>
         private const int HighestTier = 5;
+
+        /// <summary>
+        /// Every node answers "available" while the setting is on, so a cult
+        /// upgrade sitting behind other locked upgrades can be bought directly.
+        /// </summary>
+        private static bool NodeAvailablePrefix(ref bool __result)
+        {
+            if (!Enabled())
+                return true;
+
+            __result = true;
+            return false;
+        }
+
+        /// <summary>
+        /// Before a node is bought, everything it depends on is added to the
+        /// unlocked list, all the way up the chain. Unlocking a deep node therefore
+        /// leaves the tree consistent instead of with a hole above it.
+        /// </summary>
+        private static void UnlockAncestorsPrefix(object __instance)
+        {
+            if (!Enabled() || __instance == null)
+                return;
+
+            try
+            {
+                Component node = __instance as Component;
+                if (node == null || _requiresUpgradeField == null || _unlockedUpgradesProperty == null)
+                    return;
+
+                // One scan per click, not per frame: the map only has to span the
+                // tree that is on screen.
+                UnityEngine.Object[] all = UnityEngine.Object.FindObjectsOfType(_nodeType);
+                var byUpgrade = new System.Collections.Generic.Dictionary<object, Component>();
+
+                for (int i = 0; i < all.Length; i++)
+                {
+                    Component candidate = all[i] as Component;
+                    if (candidate == null || _nodeUpgradeProperty == null)
+                        continue;
+
+                    object upgrade = _nodeUpgradeProperty.GetValue(candidate, null);
+                    if (upgrade != null && !byUpgrade.ContainsKey(upgrade))
+                        byUpgrade.Add(upgrade, candidate);
+                }
+
+                object required = _requiresUpgradeField.GetValue(node);
+                int guard = 0;
+
+                while (required != null && guard++ < 32)
+                {
+                    AddUnlocked(required);
+
+                    Component parent;
+                    required = byUpgrade.TryGetValue(required, out parent) && parent != null
+                        ? _requiresUpgradeField.GetValue(parent)
+                        : null;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FreeEverything: could not unlock ancestors: " + e.Message);
+            }
+        }
+
+        private static void AddUnlocked(object upgrade)
+        {
+            try
+            {
+                object collection = _unlockedUpgradesProperty.GetValue(null, null);
+                var list = collection as IList;
+
+                if (list == null)
+                    return;
+
+                if (!list.Contains(upgrade))
+                    list.Add(upgrade);
+            }
+            catch (Exception)
+            {
+                // The node still opens by itself; only the chain is left alone.
+            }
+        }
 
         /// <summary>
         /// Tops the counters back up. Unlocking spends points normally; this just
