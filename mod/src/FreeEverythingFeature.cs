@@ -39,9 +39,9 @@ namespace RemotePlayEnhanced
         private static int _patched;
         private static bool _affordPatched;
         private static bool _quantityPatched;
-        private static bool _upgradesPatched;
-        private static bool _costPatched;
         private static bool _pointsPatched;
+        private static PropertyInfo _abilityPointsProperty;
+        private static PropertyInfo _disciplePointsProperty;
 
         internal static void Install()
         {
@@ -88,86 +88,23 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                // The tree's availability, its tier gating and where the cursor
+                // rests all come from these counters. Faking the reads (a postfix
+                // on the getters) left the altar's own accounting at zero, which is
+                // what made unlocks snap the selection back and held tier 2 shut.
+                // Real points are stocked instead, so the game's maths stays
+                // consistent and everything else behaves as it normally would.
                 Type upgradeSystem = AccessTools.TypeByName("UpgradeSystem");
-
-                // The tree is gated on the point counters themselves: the altar
-                // hides "view upgrades" and the tree draws zero-point text in red
-                // when AbilityPoints is 0, whatever the nodes cost. Reporting
-                // plenty of points is what makes an upgrade look available.
-                if (upgradeSystem != null)
-                {
-                    foreach (string points in new[] { "AbilityPoints", "DisciplePoints" })
-                    {
-                        PropertyInfo property = AccessTools.Property(upgradeSystem, points);
-                        MethodInfo getter = property == null ? null : property.GetGetMethod(true);
-                        if (getter == null || getter.ReturnType != typeof(int))
-                            continue;
-
-                        try
-                        {
-                            _harmony.Patch(
-                                getter,
-                                postfix: new HarmonyMethod(Resolve("PointsPostfix")));
-                            _pointsPatched = true;
-                        }
-                        catch (Exception e)
-                        {
-                            Plugin.Log.LogWarning(
-                                "FreeEverything: could not patch " + points + ": " + e.Message);
-                        }
-                    }
-                }
-
-                // The divine inspiration tree never asks an ItemCost anything: the
-                // altar asks UpgradeSystem whether a node can be afforded, and it
-                // decides whether there is anything to show from the cost list. So
-                // the answers are forced, and each cost entry is zeroed in place
-                // rather than removed - a node with no costs at all is treated as
-                // nothing to offer, which is why the tree looked empty.
-                if (upgradeSystem != null)
-                {
-                    string[] checks =
-                    {
-                        "UserCanAffordUpgrade", "CanAffordRatauAbility", "CanAffordDoctrine",
-                    };
-
-                    foreach (string check in checks)
-                    {
-                        MethodInfo method = AccessTools.Method(upgradeSystem, check);
-                        if (method == null || method.ReturnType != typeof(bool))
-                            continue;
-
-                        try
-                        {
-                            _harmony.Patch(
-                                method,
-                                prefix: new HarmonyMethod(Resolve("AffordPrefix")));
-                            _upgradesPatched = true;
-                        }
-                        catch (Exception e)
-                        {
-                            Plugin.Log.LogWarning(
-                                "FreeEverything: could not patch " + check + ": " + e.Message);
-                        }
-                    }
-
-                    MethodInfo getCost = AccessTools.Method(upgradeSystem, "GetCost");
-                    if (getCost != null)
-                    {
-                        try
-                        {
-                            _harmony.Patch(
-                                getCost,
-                                postfix: new HarmonyMethod(Resolve("CostPostfix")));
-                            _costPatched = true;
-                        }
-                        catch (Exception e)
-                        {
-                            Plugin.Log.LogWarning(
-                                "FreeEverything: could not patch GetCost: " + e.Message);
-                        }
-                    }
-                }
+                _abilityPointsProperty = upgradeSystem == null
+                    ? null
+                    : AccessTools.Property(upgradeSystem, "AbilityPoints");
+                _disciplePointsProperty = upgradeSystem == null
+                    ? null
+                    : AccessTools.Property(upgradeSystem, "DisciplePoints");
+                _pointsPatched = (_abilityPointsProperty != null
+                                  && _abilityPointsProperty.CanWrite)
+                                 || (_disciplePointsProperty != null
+                                     && _disciplePointsProperty.CanWrite);
 
                 // The single choke point for every price in the game: buildings,
                 // upgrades, crown abilities and shops all end up asking an ItemCost
@@ -235,9 +172,7 @@ namespace RemotePlayEnhanced
                 Active = true;
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
                     + (_quantityPatched ? ", stock reads as plentiful" : "")
-                    + (_upgradesPatched ? ", upgrade checks answer yes" : "")
-                    + (_costPatched ? ", upgrade costs read as zero" : "")
-                    + (_pointsPatched ? ", upgrade points read as plentiful" : "")
+                    + (_pointsPatched ? ", upgrade points kept stocked" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -288,56 +223,6 @@ namespace RemotePlayEnhanced
         /// place: the node keeps its cost lines, so the altar still treats it as a
         /// real upgrade, but none of them ask for anything.
         /// </summary>
-        /// <summary>
-        /// The tree's "is anything available" answer and its red/grey text both
-        /// come from these counters, so they report a healthy stock while the
-        /// setting is on. The real value is untouched on disk: only reads lie.
-        /// </summary>
-        private static void PointsPostfix(ref int __result)
-        {
-            if (!Enabled())
-                return;
-
-            if (__result < 999)
-                __result = 999;
-        }
-
-        private static void CostPostfix(ref object __result)
-        {
-            if (!Enabled())
-                return;
-
-            IList costs = __result as IList;
-            if (costs == null)
-                return;
-
-            for (int i = 0; i < costs.Count; i++)
-            {
-                object entry = costs[i];
-                if (entry == null)
-                    continue;
-
-                try
-                {
-                    FieldInfo value = entry.GetType().GetField("CostValue");
-                    if (value == null)
-                        continue;
-
-                    if (value.FieldType == typeof(int))
-                        value.SetValue(entry, 0);
-                    else if (value.FieldType == typeof(float))
-                        value.SetValue(entry, 0f);
-
-                    // ItemCost is a struct: write the boxed copy back into the list.
-                    costs[i] = entry;
-                }
-                catch (Exception)
-                {
-                    // Leave this entry alone.
-                }
-            }
-        }
-
         private static bool AffordPrefix(ref bool __result)
         {
             if (!Enabled())
@@ -363,6 +248,39 @@ namespace RemotePlayEnhanced
             }
         }
 
+        /// <summary>Points kept in the upgrade counters while the setting is on.</summary>
+        private const int StockedPoints = 999;
+
+        /// <summary>
+        /// Tops the counters back up. Unlocking spends points normally; this just
+        /// makes sure there are always some, without hiding the real value from the
+        /// game's own bookkeeping.
+        /// </summary>
+        private static void StockPoints()
+        {
+            Stock(_abilityPointsProperty);
+            Stock(_disciplePointsProperty);
+        }
+
+        private static void Stock(PropertyInfo property)
+        {
+            if (property == null || !property.CanWrite || !property.CanRead)
+                return;
+
+            try
+            {
+                object current = property.GetValue(null, null);
+                if (current is int points && points >= StockedPoints)
+                    return;
+
+                property.SetValue(null, StockedPoints, null);
+            }
+            catch (Exception)
+            {
+                // A counter that cannot be written simply stays as it is.
+            }
+        }
+
         internal static void Tick()
         {
             if (!Active)
@@ -379,6 +297,7 @@ namespace RemotePlayEnhanced
                 }
 
                 WriteBuildingsFree(true);
+                StockPoints();
                 return;
             }
 
