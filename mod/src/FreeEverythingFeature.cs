@@ -54,6 +54,10 @@ namespace RemotePlayEnhanced
         private static bool _pointsPatched;
         private static bool _requirementsPatched;
         private static bool _nodesPatched;
+        private static bool _historyPatched;
+        private static FieldInfo _requiresStructureField;
+        private static PropertyInfo _requiresStructureProperty;
+        private static FieldInfo _historyField;
         private static PropertyInfo _dataManagerInstance;
         private static FieldInfo[] _treeTierFields = new FieldInfo[0];
         private static bool _tierLogged;
@@ -155,6 +159,32 @@ namespace RemotePlayEnhanced
                     false);
 
                 Type nodeType = AccessTools.TypeByName("Lamb.UI.UpgradeTreeNode");
+
+                // "Requires: Shelter" / "Requires: Temple" is not a point or tier
+                // check. The node's own Configure tests
+                //     _requiresBuiltStructure && !DataManager.HistoryOfStructures.Contains(...)
+                // and sets itself Locked when that fails. So the requirement is
+                // satisfied the way the game means it: the building goes into the
+                // history the check reads, before the node configures itself. No
+                // state is forced, so the node still behaves normally afterwards.
+                if (nodeType != null)
+                {
+                    _requiresStructureField = nodeType.GetField(
+                        "_requiresBuiltStructure",
+                        BindingFlags.NonPublic | BindingFlags.Instance);
+                    _requiresStructureProperty = AccessTools.Property(nodeType, "RequiresBuiltStructure");
+
+                    Type manager = AccessTools.TypeByName("DataManager");
+                    _historyField = manager == null
+                        ? null
+                        : AccessTools.Field(manager, "HistoryOfStructures");
+
+                    _historyPatched = Patch(
+                        AccessTools.Method(nodeType, "Configure"),
+                        "ConfigurePrefix",
+                        false);
+                }
+
                 _nodesPatched = Patch(
                     nodeType == null ? null : AccessTools.Method(nodeType, "IsAvailable"),
                     "NodeAvailablePrefix",
@@ -190,6 +220,7 @@ namespace RemotePlayEnhanced
                          + (_pointsPatched ? ", upgrade points kept stocked" : "")
                          + (_requirementsPatched ? ", upgrade requirements met" : "")
                          + (_nodesPatched ? ", locked prerequisites ignored" : "")
+                         + (_historyPatched ? ", building requirements pre-filled" : "")
                          + (CountTiers() > 0 ? ", upgrade tiers open (" + CountTiers() + ")" : "")
                          + (_buildingsFreeField != null ? ", marked free" : "");
 
@@ -423,6 +454,45 @@ namespace RemotePlayEnhanced
 
             __result = true;
             return false;
+        }
+
+        /// <summary>
+        /// Runs just before a node decides whether it is locked: if it wants a
+        /// building the player has never made, that building is recorded first, so
+        /// the node's own check passes. The node then configures itself normally.
+        /// </summary>
+        private static void ConfigurePrefix(object __instance)
+        {
+            if (!Enabled() || __instance == null
+                || _requiresStructureField == null || _requiresStructureProperty == null
+                || _historyField == null || _dataManagerInstance == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!(_requiresStructureField.GetValue(__instance) is bool needed) || !needed)
+                    return;
+
+                object structure = _requiresStructureProperty.GetValue(__instance, null);
+                if (structure == null)
+                    return;
+
+                object data = _dataManagerInstance.GetValue(null, null);
+                if (data == null)
+                    return;
+
+                var history = _historyField.GetValue(data) as System.Collections.IList;
+                if (history == null || history.Contains(structure))
+                    return;
+
+                history.Add(structure);
+            }
+            catch (Exception)
+            {
+                // The node simply stays locked; nothing else is affected.
+            }
         }
 
         /// <summary>
