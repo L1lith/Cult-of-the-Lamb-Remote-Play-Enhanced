@@ -74,6 +74,7 @@ namespace RemotePlayEnhanced
         private static MethodInfo _getUnlocked;
         private static bool _statePatched;
         private static bool _pathPatched;
+        private static bool _requirementsDumped;
         private static bool _templeLogged;
         private static bool _tierLogged;
         private static bool _applied;
@@ -591,8 +592,12 @@ namespace RemotePlayEnhanced
         /// </summary>
         private static void ConfigurePrefix(object __instance)
         {
-            if (!Enabled() || __instance == null
-                || _requiresStructureField == null || _requiresStructureProperty == null
+            if (!Enabled() || __instance == null)
+                return;
+
+            DumpRequirements(__instance);
+
+            if (_requiresStructureField == null || _requiresStructureProperty == null
                 || _historyField == null || _dataManagerInstance == null)
             {
                 return;
@@ -632,6 +637,90 @@ namespace RemotePlayEnhanced
         /// Spending is now real and refunded (see SpendPostfix), so the sequence the
         /// unlock begins can actually finish.
         /// </summary>
+        /// <summary>
+        /// One line, once, describing what a node is gated on: its own tier, the
+        /// prerequisite it wants, the structure it wants, and every counter the mod
+        /// writes. The card's "Requires" line has outlived several plausible causes,
+        /// so this prints the values instead of leaving them to be inferred.
+        /// </summary>
+        private static void DumpRequirements(object node)
+        {
+            if (_requirementsDumped || node == null)
+                return;
+
+            _requirementsDumped = true;
+
+            try
+            {
+                Type type = node.GetType();
+                string counters = string.Empty;
+
+                for (int i = 0; i < _treeTierFields.Length; i++)
+                {
+                    FieldInfo field = _treeTierFields[i];
+                    if (field != null)
+                        counters += " " + field.Name + "=" + CounterText(field);
+                }
+
+                counters += " TempleLevel=" + CounterText(_templeLevelField);
+
+                Plugin.Log.LogInfo(
+                    "FreeEverything: node " + type.Name
+                    + " nodeTier=" + (FieldText(node, type, "NodeTier") ?? "?")
+                    + " requiresUpgrade=" + (FieldText(node, type, "requiresUpgrade") ?? "?")
+                    + " requiresStructure=" + (PropertyText(node, type, "RequiresBuiltStructure") ?? "?")
+                    + "; " + counters);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FreeEverything: could not dump node: " + e.Message);
+            }
+        }
+
+        private static string FieldText(object target, Type type, string name)
+        {
+            try
+            {
+                FieldInfo field = type.GetField(
+                    name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                return field == null ? null : Convert.ToString(field.GetValue(target));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string PropertyText(object target, Type type, string name)
+        {
+            try
+            {
+                PropertyInfo property = type.GetProperty(
+                    name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                return property == null ? null : Convert.ToString(property.GetValue(target, null));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string CounterText(FieldInfo field)
+        {
+            if (field == null || _dataManagerInstance == null)
+                return "?";
+
+            try
+            {
+                object instance = _dataManagerInstance.GetValue(null, null);
+                return instance == null ? "?" : Convert.ToString(field.GetValue(instance));
+            }
+            catch (Exception)
+            {
+                return "?";
+            }
+        }
+
         private static void ConfigurePostfix(object __instance)
         {
             if (!Enabled() || __instance == null || _stateField == null || _availableState == null)
