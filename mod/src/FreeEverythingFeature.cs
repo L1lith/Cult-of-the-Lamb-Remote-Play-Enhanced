@@ -56,7 +56,7 @@ namespace RemotePlayEnhanced
         private static bool _nodesPatched;
         private static PropertyInfo _dataManagerInstance;
         private static FieldInfo _upgradeTreeTierField;
-        private static bool _tierKept;
+        private static bool _tierLogged;
         private static bool _applied;
         private static bool _baseline;
         private static int _lastRestock;
@@ -174,23 +174,6 @@ namespace RemotePlayEnhanced
                     ? null
                     : AccessTools.Field(dataManager, "CurrentUpgradeTreeTier");
 
-                string[] treeTypes =
-                {
-                    "Lamb.UI.UIUpgradeTreeMenuController",
-                    "Lamb.UI.UIUpgradeTreeMenuBase`1",
-                };
-
-                foreach (string name in treeTypes)
-                {
-                    Type treeType = AccessTools.TypeByName(name);
-                    MethodInfo updateTier = treeType == null
-                        ? null
-                        : AccessTools.Method(treeType, "UpdateTier");
-
-                    if (Patch(updateTier, "KeepTierPrefix", false))
-                        _tierKept = true;
-                }
-
                 Active = true;
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
                          + (_quantityPatched ? ", stock reads as plentiful" : "")
@@ -198,7 +181,6 @@ namespace RemotePlayEnhanced
                          + (_requirementsPatched ? ", upgrade requirements met" : "")
                          + (_nodesPatched ? ", locked prerequisites ignored" : "")
                          + (_upgradeTreeTierField != null ? ", upgrade tiers open" : "")
-                         + (_tierKept ? ", tier recalculation held" : "")
                          + (_buildingsFreeField != null ? ", marked free" : "");
 
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
@@ -274,15 +256,47 @@ namespace RemotePlayEnhanced
                 if (instance == null)
                     return;
 
-                object current = _upgradeTreeTierField.GetValue(instance);
-                if (current is int tier && tier >= HighestTier)
+                int current = ReadInt(_upgradeTreeTierField, instance);
+                if (current >= HighestTier)
                     return;
 
-                _upgradeTreeTierField.SetValue(instance, HighestTier);
+                Type fieldType = _upgradeTreeTierField.FieldType;
+                object value = fieldType.IsEnum
+                    ? Enum.ToObject(fieldType, HighestTier)
+                    : Convert.ChangeType(HighestTier, fieldType);
+
+                _upgradeTreeTierField.SetValue(instance, value);
+
+                if (!_tierLogged)
+                {
+                    _tierLogged = true;
+                    Plugin.Log.LogInfo(
+                        "FreeEverything: upgrade tree tier " + current + " -> "
+                        + HighestTier + " (" + fieldType.Name + ")");
+                }
+            }
+            catch (Exception e)
+            {
+                if (!_tierLogged)
+                {
+                    _tierLogged = true;
+                    Plugin.Log.LogWarning(
+                        "FreeEverything: could not raise upgrade tree tier: "
+                        + e.GetType().Name + ": " + e.Message);
+                }
+            }
+        }
+
+        private static int ReadInt(FieldInfo field, object instance)
+        {
+            try
+            {
+                object current = field.GetValue(instance);
+                return current == null ? 0 : Convert.ToInt32(current);
             }
             catch (Exception)
             {
-                // The save data may not exist yet; the next tick will try again.
+                return 0;
             }
         }
 
@@ -365,16 +379,6 @@ namespace RemotePlayEnhanced
 
             __result = true;
             return false;
-        }
-
-        /// <summary>
-        /// Keeps the raised tier in place: the menu recomputes it from the player's
-        /// progress on every refresh, so without this the walls come back and the
-        /// card says "requires tier 2" again.
-        /// </summary>
-        private static bool KeepTierPrefix()
-        {
-            return !Enabled();
         }
 
         /// <summary>
