@@ -1061,6 +1061,7 @@ namespace RemotePlayEnhanced
             {
                 string path = Path.Combine(Plugin.ModDirectory, "config.cfg");
                 Plugin.Settings.Save(path);
+                CheatProfiles.Save();
                 Plugin.Log.LogInfo("InGameSettings: " + what + " (saved " + path + ")");
             }
             catch (Exception e)

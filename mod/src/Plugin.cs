@@ -173,6 +173,7 @@ namespace RemotePlayEnhanced
                 PauseMenuState.Tick();
                 FreeEverythingFeature.Tick();
                 FastActionsFeature.Tick();
+                CheatProfiles.Tick();
 
                 // Nothing the mod does on a key press or on a timer may act while
                 // the pause menu is up: the world is held at time scale 0 and the

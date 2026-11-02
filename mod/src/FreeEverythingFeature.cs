@@ -75,6 +75,10 @@ namespace RemotePlayEnhanced
         private static bool _statePatched;
         private static bool _pathPatched;
         private static bool _requirementsDumped;
+        private static object _pendingUpgrade;
+        private static int _pendingSince;
+        private static MethodInfo _setStateForAll;
+        private static bool _unstickLogged;
         private static bool _templeLogged;
         private static bool _tierLogged;
         private static bool _applied;
@@ -207,6 +211,27 @@ namespace RemotePlayEnhanced
                     "NodeAvailablePrefix",
                     false);
 
+                // Pausing and unpausing unsticks the cult upgrade, so the sequence
+                // is waiting on the player being parked in a state. Our pause handler
+                // resets every player to state 0 - the same reset is done here
+                // automatically when an unlock stalls.
+                Type playerFarming = AccessTools.TypeByName("PlayerFarming");
+                if (playerFarming != null)
+                {
+                    MethodInfo[] methods = playerFarming.GetMethods(
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+
+                    for (int i = 0; i < methods.Length; i++)
+                    {
+                        if (methods[i].Name == "SetStateForAllPlayers"
+                            && methods[i].GetParameters().Length == 3)
+                        {
+                            _setStateForAll = methods[i];
+                            break;
+                        }
+                    }
+                }
+
                 if (nodeType != null)
                 {
                     // 1. Let any node be opened. This is the only change that ever
@@ -328,6 +353,8 @@ namespace RemotePlayEnhanced
 
             if (Enabled())
             {
+                SettlePendingUnlock();
+
                 if (!_applied)
                 {
                     _applied = true;
@@ -777,6 +804,13 @@ namespace RemotePlayEnhanced
                         byUpgrade.Add(upgrade, candidate);
                 }
 
+                object clicked = _nodeUpgradeProperty.GetValue(node, null);
+                if (clicked != null)
+                {
+                    _pendingUpgrade = clicked;
+                    _pendingSince = Environment.TickCount;
+                }
+
                 object required = _requiresField.GetValue(node);
                 int guard = 0;
 
@@ -796,6 +830,55 @@ namespace RemotePlayEnhanced
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("FreeEverything: could not unlock path: " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// The cult upgrade starts a world sequence that leaves the player parked in
+        /// a state, so it never finishes and the upgrade is never recorded. Two
+        /// seconds after a node is clicked: if the upgrade is still not unlocked it
+        /// is recorded through the game's own UnlockAbility, then every player is
+        /// reset to state 0 - exactly what pausing and unpausing was doing by hand.
+        /// </summary>
+        private static void SettlePendingUnlock()
+        {
+            if (_pendingUpgrade == null)
+                return;
+
+            int elapsed = unchecked(Environment.TickCount - _pendingSince);
+            if (elapsed >= 0 && elapsed < 2000)
+                return;
+
+            object upgrade = _pendingUpgrade;
+            _pendingUpgrade = null;
+
+            bool wasUnlocked = IsUnlocked(upgrade);
+            if (!wasUnlocked)
+                Plug__unlock(upgrade);
+
+            ResetPlayerStates();
+
+            if (!_unstickLogged)
+            {
+                _unstickLogged = true;
+                Plugin.Log.LogInfo(
+                    "FreeEverything: settled a stalled unlock (registered="
+                    + (!wasUnlocked) + ", players reset)");
+            }
+        }
+
+        private static void ResetPlayerStates()
+        {
+            if (_setStateForAll == null)
+                return;
+
+            try
+            {
+                _setStateForAll.Invoke(null, new object[] { 0, false, null });
+            }
+            catch (Exception)
+            {
+                // The player simply stays as it is.
             }
         }
 
