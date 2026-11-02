@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using UnityEngine;
 using HarmonyLib;
 
 namespace RemotePlayEnhanced
@@ -64,6 +65,15 @@ namespace RemotePlayEnhanced
         private static PropertyInfo _dataManagerInstance;
         private static FieldInfo[] _treeTierFields = new FieldInfo[0];
         private static FieldInfo _templeLevelField;
+        private static FieldInfo _stateField;
+        private static object _availableState;
+        private static FieldInfo _requiresField;
+        private static PropertyInfo _nodeUpgradeProperty;
+        private static PropertyInfo _unlockedUpgradesProperty;
+        private static MethodInfo _unlockAbility;
+        private static MethodInfo _getUnlocked;
+        private static bool _statePatched;
+        private static bool _pathPatched;
         private static bool _templeLogged;
         private static bool _tierLogged;
         private static bool _applied;
@@ -196,6 +206,57 @@ namespace RemotePlayEnhanced
                     "NodeAvailablePrefix",
                     false);
 
+                if (nodeType != null)
+                {
+                    // 1. Let any node be opened. This is the only change that ever
+                    //    made the unlock animation start, so it is the base of this
+                    //    build rather than the thing to remove.
+                    _stateField = nodeType.GetField(
+                        "_state",
+                        BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (_stateField != null)
+                    {
+                        Type stateType = _stateField.FieldType;
+                        try
+                        {
+                            _availableState = Enum.Parse(stateType, "Available");
+                        }
+                        catch (Exception)
+                        {
+                            _availableState = Enum.ToObject(stateType, 2);
+                        }
+
+                        _statePatched = Patch(
+                            FirstMethod(nodeType, "Configure"),
+                            "ConfigurePostfix",
+                            true);
+                    }
+
+                    // 2. Bring the path with it: clicking a node first unlocks
+                    //    everything it depends on, so a deep node does not leave a
+                    //    hole above it.
+                    _requiresField = nodeType.GetField(
+                        "requiresUpgrade",
+                        BindingFlags.NonPublic | BindingFlags.Instance);
+                    _nodeUpgradeProperty = AccessTools.Property(nodeType, "Upgrade");
+
+                    _unlockAbility = upgradeSystem == null
+                        ? null
+                        : AccessTools.Method(upgradeSystem, "UnlockAbility");
+                    _getUnlocked = upgradeSystem == null
+                        ? null
+                        : AccessTools.Method(upgradeSystem, "GetUnlocked");
+                    _unlockedUpgradesProperty = upgradeSystem == null
+                        ? null
+                        : AccessTools.Property(upgradeSystem, "UnlockedUpgrades");
+
+                    _pathPatched = Patch(
+                        FirstMethod(nodeType, "OnButtonClicked"),
+                        "UnlockPathPrefix",
+                        false);
+                }
+
                 // The walls between rows are the tree tier: every node compares its
                 // own NodeTier against DataManager.CurrentUpgradeTreeTier. That is a
                 // field, so it cannot be intercepted - it is raised instead, and the
@@ -236,6 +297,8 @@ namespace RemotePlayEnhanced
                          + (_requirementsPatched ? ", upgrade requirements met" : "")
                          + (_nodesPatched ? ", locked prerequisites ignored" : "")
                          + (_historyPatched ? ", building requirements pre-filled" : "")
+                         + (_statePatched ? ", locked nodes open on demand" : "")
+                         + (_pathPatched ? ", upgrade paths unlocked together" : "")
                          + (CountTiers() > 0 ? ", upgrade tiers open (" + CountTiers() + ")" : "")
                          + (_templeLevelField != null ? ", temple level stepping" : "")
                          + (_buildingsFreeField != null ? ", marked free" : "");
@@ -557,6 +620,121 @@ namespace RemotePlayEnhanced
             catch (Exception)
             {
                 // The node simply stays locked; nothing else is affected.
+            }
+        }
+
+        /// <summary>
+        /// After the node has decided, a node that finished Locked is put back to
+        /// Available, so the card can be opened and the unlock started.
+        ///
+        /// On its own this used to softlock, because the world sequence it starts
+        /// waits for a material delivery that the old "free" patch had suppressed.
+        /// Spending is now real and refunded (see SpendPostfix), so the sequence the
+        /// unlock begins can actually finish.
+        /// </summary>
+        private static void ConfigurePostfix(object __instance)
+        {
+            if (!Enabled() || __instance == null || _stateField == null || _availableState == null)
+                return;
+
+            try
+            {
+                object state = _stateField.GetValue(__instance);
+                if (state == null || state.ToString() != "Locked")
+                    return;
+
+                _stateField.SetValue(__instance, _availableState);
+            }
+            catch (Exception)
+            {
+                // The node stays locked; nothing else is affected.
+            }
+        }
+
+        /// <summary>
+        /// Before the card opens for a node, every upgrade above it in the tree is
+        /// unlocked through the game's own UnlockAbility, ancestors first. Clicking a
+        /// deep node therefore fills in its whole path instead of leaving the tree
+        /// with holes.
+        /// </summary>
+        private static void UnlockPathPrefix(object __instance)
+        {
+            if (!Enabled() || __instance == null
+                || _requiresField == null || _nodeUpgradeProperty == null
+                || _unlockAbility == null || _unlockedUpgradesProperty == null)
+            {
+                return;
+            }
+
+            try
+            {
+                Component node = __instance as Component;
+                if (node == null)
+                    return;
+
+                // One scan per click, not per frame.
+                UnityEngine.Object[] all = UnityEngine.Object.FindObjectsOfType(
+                    __instance.GetType());
+                var byUpgrade = new System.Collections.Generic.Dictionary<object, Component>();
+
+                for (int i = 0; i < all.Length; i++)
+                {
+                    Component candidate = all[i] as Component;
+                    if (candidate == null)
+                        continue;
+
+                    object upgrade = _nodeUpgradeProperty.GetValue(candidate, null);
+                    if (upgrade != null && !byUpgrade.ContainsKey(upgrade))
+                        byUpgrade.Add(upgrade, candidate);
+                }
+
+                object required = _requiresField.GetValue(node);
+                int guard = 0;
+
+                while (required != null && guard++ < 32)
+                {
+                    if (!IsUnlocked(required))
+                    {
+                        Plug__unlock(required);
+                    }
+
+                    Component parent;
+                    required = byUpgrade.TryGetValue(required, out parent) && parent != null
+                        ? _requiresField.GetValue(parent)
+                        : null;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FreeEverything: could not unlock path: " + e.Message);
+            }
+        }
+
+        private static void Plug__unlock(object upgrade)
+        {
+            try
+            {
+                _unlockAbility.Invoke(null, new object[] { upgrade, false });
+            }
+            catch (Exception)
+            {
+                // The node can still be opened by hand.
+            }
+        }
+
+        private static bool IsUnlocked(object upgrade)
+        {
+            if (_getUnlocked == null)
+                return false;
+
+            try
+            {
+                object result = _getUnlocked.Invoke(null, new[] { upgrade });
+                return result is bool unlocked && unlocked;
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
