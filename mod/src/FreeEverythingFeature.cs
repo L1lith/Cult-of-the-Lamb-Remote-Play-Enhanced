@@ -62,6 +62,7 @@ namespace RemotePlayEnhanced
         private static FieldInfo[] _treeTierFields = new FieldInfo[0];
         private static bool _tierLogged;
         private static bool _applied;
+        private static bool _refunding;
         private static bool _baseline;
         private static int _lastRestock;
 
@@ -111,7 +112,7 @@ namespace RemotePlayEnhanced
                     if (method.Name != "ChangeItemQuantity")
                         continue;
 
-                    if (Patch(method, "SpendPrefix", false))
+                    if (Patch(method, "SpendPostfix", true))
                         _patched++;
                 }
 
@@ -523,18 +524,53 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// Drops the quantity from every negative inventory change, which is how
-        /// the game pays for anything.
+        /// Lets a spend happen, then puts the items straight back.
+        ///
+        /// Zeroing the deduction (what this used to do) made the transaction
+        /// invisible to the game, and world sequences that watch it - building a
+        /// structure, upgrading the temple - never saw their delivery and waited
+        /// forever. That is the softlock. Refunding instead keeps the transaction
+        /// real, so those sequences advance normally, while the player is still left
+        /// with everything they had.
         /// </summary>
-        private static void SpendPrefix(object[] __args)
+        private static void SpendPostfix(
+            object[] __args,
+            MethodBase __originalMethod,
+            object __instance)
         {
-            if (!Enabled() || __args == null)
+            if (!Enabled() || _refunding || __args == null || __originalMethod == null)
                 return;
+
+            int index = -1;
 
             for (int i = 0; i < __args.Length; i++)
             {
                 if (__args[i] is int amount && amount < 0)
-                    __args[i] = 0;
+                {
+                    index = i;
+                    break;
+                }
+            }
+
+            if (index < 0)
+                return;
+
+            object[] refund = (object[])__args.Clone();
+            refund[index] = -(int)refund[index];
+
+            _refunding = true;
+            try
+            {
+                object target = __originalMethod.IsStatic ? null : __instance;
+                __originalMethod.Invoke(target, refund);
+            }
+            catch (Exception)
+            {
+                // The purchase still stands; only the refund was lost.
+            }
+            finally
+            {
+                _refunding = false;
             }
         }
 
