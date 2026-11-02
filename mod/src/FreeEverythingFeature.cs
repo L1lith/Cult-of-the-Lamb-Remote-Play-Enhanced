@@ -42,6 +42,8 @@ namespace RemotePlayEnhanced
         private static bool _pointsPatched;
         private static PropertyInfo _abilityPointsProperty;
         private static PropertyInfo _disciplePointsProperty;
+        private static PropertyInfo _dataManagerInstance;
+        private static FieldInfo _upgradeTreeTierField;
 
         internal static void Install()
         {
@@ -101,6 +103,19 @@ namespace RemotePlayEnhanced
                 _disciplePointsProperty = upgradeSystem == null
                     ? null
                     : AccessTools.Property(upgradeSystem, "DisciplePoints");
+                // The tier gate is a field on the save data, not a property, so it
+                // cannot be intercepted: it is raised instead. Nodes compare their
+                // own NodeTier against it, which is what keeps tier 2 shut even
+                // with points to spare - the tier unlock animation can play while
+                // the counter it depends on never satisfies the check.
+                Type dataManager = AccessTools.TypeByName("DataManager");
+                _dataManagerInstance = dataManager == null
+                    ? null
+                    : AccessTools.Property(dataManager, "Instance");
+                _upgradeTreeTierField = dataManager == null
+                    ? null
+                    : AccessTools.Field(dataManager, "CurrentUpgradeTreeTier");
+
                 _pointsPatched = (_abilityPointsProperty != null
                                   && _abilityPointsProperty.CanWrite)
                                  || (_disciplePointsProperty != null
@@ -173,6 +188,7 @@ namespace RemotePlayEnhanced
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
                     + (_quantityPatched ? ", stock reads as plentiful" : "")
                     + (_pointsPatched ? ", upgrade points kept stocked" : "")
+                    + (_upgradeTreeTierField != null ? ", upgrade tiers open" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -251,6 +267,9 @@ namespace RemotePlayEnhanced
         /// <summary>Points kept in the upgrade counters while the setting is on.</summary>
         private const int StockedPoints = 999;
 
+        /// <summary>Highest upgrade tier index the tree has; opening all of them.</summary>
+        private const int HighestTier = 5;
+
         /// <summary>
         /// Tops the counters back up. Unlocking spends points normally; this just
         /// makes sure there are always some, without hiding the real value from the
@@ -260,6 +279,35 @@ namespace RemotePlayEnhanced
         {
             Stock(_abilityPointsProperty);
             Stock(_disciplePointsProperty);
+            StockTier();
+        }
+
+        /// <summary>
+        /// Opens every tier. The value is a plain counter the nodes compare against,
+        /// so raising it is enough for the whole tree to be offered; unlocking a
+        /// node still goes through the game's own purchase path.
+        /// </summary>
+        private static void StockTier()
+        {
+            if (_upgradeTreeTierField == null || _dataManagerInstance == null)
+                return;
+
+            try
+            {
+                object instance = _dataManagerInstance.GetValue(null, null);
+                if (instance == null)
+                    return;
+
+                object current = _upgradeTreeTierField.GetValue(instance);
+                if (current is int tier && tier >= HighestTier)
+                    return;
+
+                _upgradeTreeTierField.SetValue(instance, HighestTier);
+            }
+            catch (Exception)
+            {
+                // The save data may not exist yet; next tick will try again.
+            }
         }
 
         private static void Stock(PropertyInfo property)
