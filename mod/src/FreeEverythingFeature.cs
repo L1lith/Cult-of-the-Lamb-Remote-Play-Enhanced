@@ -38,6 +38,9 @@ namespace RemotePlayEnhanced
         /// <summary>How often the counters are topped up, in milliseconds.</summary>
         private const int RestockMs = 250;
 
+        /// <summary>Highest upgrade tier index the tree has; opening all of them.</summary>
+        private const int HighestTier = 5;
+
         internal static bool Active { get; private set; }
         internal static string Reason { get; private set; }
 
@@ -51,6 +54,9 @@ namespace RemotePlayEnhanced
         private static bool _pointsPatched;
         private static bool _requirementsPatched;
         private static bool _nodesPatched;
+        private static PropertyInfo _dataManagerInstance;
+        private static FieldInfo _upgradeTreeTierField;
+        private static bool _tierKept;
         private static bool _applied;
         private static bool _baseline;
         private static int _lastRestock;
@@ -154,12 +160,45 @@ namespace RemotePlayEnhanced
                     "NodeAvailablePrefix",
                     false);
 
+                // The walls between rows are the tree tier: every node compares its
+                // own NodeTier against DataManager.CurrentUpgradeTreeTier. That is a
+                // field, so it cannot be intercepted - it is raised instead, and the
+                // menu is stopped from recalculating it back down from progress.
+                // The temple level is deliberately not touched: forcing that is what
+                // started an unfinishable temple upgrade.
+                Type dataManager = AccessTools.TypeByName("DataManager");
+                _dataManagerInstance = dataManager == null
+                    ? null
+                    : AccessTools.Property(dataManager, "Instance");
+                _upgradeTreeTierField = dataManager == null
+                    ? null
+                    : AccessTools.Field(dataManager, "CurrentUpgradeTreeTier");
+
+                string[] treeTypes =
+                {
+                    "Lamb.UI.UIUpgradeTreeMenuController",
+                    "Lamb.UI.UIUpgradeTreeMenuBase`1",
+                };
+
+                foreach (string name in treeTypes)
+                {
+                    Type treeType = AccessTools.TypeByName(name);
+                    MethodInfo updateTier = treeType == null
+                        ? null
+                        : AccessTools.Method(treeType, "UpdateTier");
+
+                    if (Patch(updateTier, "KeepTierPrefix", false))
+                        _tierKept = true;
+                }
+
                 Active = true;
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
                          + (_quantityPatched ? ", stock reads as plentiful" : "")
                          + (_pointsPatched ? ", upgrade points kept stocked" : "")
                          + (_requirementsPatched ? ", upgrade requirements met" : "")
                          + (_nodesPatched ? ", locked prerequisites ignored" : "")
+                         + (_upgradeTreeTierField != null ? ", upgrade tiers open" : "")
+                         + (_tierKept ? ", tier recalculation held" : "")
                          + (_buildingsFreeField != null ? ", marked free" : "");
 
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
@@ -216,6 +255,35 @@ namespace RemotePlayEnhanced
         {
             Stock(_abilityPointsProperty);
             Stock(_disciplePointsProperty);
+            StockTier();
+        }
+
+        /// <summary>
+        /// Opens every row of the tree. The value is a plain counter the nodes
+        /// compare against, so raising it is enough for the whole tree to be
+        /// offered; buying a node still goes through the game's own purchase path.
+        /// </summary>
+        private static void StockTier()
+        {
+            if (_upgradeTreeTierField == null || _dataManagerInstance == null)
+                return;
+
+            try
+            {
+                object instance = _dataManagerInstance.GetValue(null, null);
+                if (instance == null)
+                    return;
+
+                object current = _upgradeTreeTierField.GetValue(instance);
+                if (current is int tier && tier >= HighestTier)
+                    return;
+
+                _upgradeTreeTierField.SetValue(instance, HighestTier);
+            }
+            catch (Exception)
+            {
+                // The save data may not exist yet; the next tick will try again.
+            }
         }
 
         private static void Stock(PropertyInfo property)
@@ -297,6 +365,16 @@ namespace RemotePlayEnhanced
 
             __result = true;
             return false;
+        }
+
+        /// <summary>
+        /// Keeps the raised tier in place: the menu recomputes it from the player's
+        /// progress on every refresh, so without this the walls come back and the
+        /// card says "requires tier 2" again.
+        /// </summary>
+        private static bool KeepTierPrefix()
+        {
+            return !Enabled();
         }
 
         /// <summary>
