@@ -52,6 +52,10 @@ namespace RemotePlayEnhanced
         private static PropertyInfo _unlockedUpgradesProperty;
         private static bool _nodesPatched;
         private static bool _tierKept;
+        private static MethodInfo _unlockAbility;
+        private static MethodInfo _getUnlocked;
+        private static int _lastTreePass;
+        private static int _treeUnlocked;
 
         internal static void Install()
         {
@@ -211,6 +215,19 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                // The tree's own purchase is DoUnlock -> UnlockAbility(type, false).
+                // Everything above it is presentation gating: tiers, prerequisites,
+                // the card's enabled state. Calling the same unlock the purchase
+                // calls makes a node unlocked without any of those agreeing first,
+                // which is what "unlock anything, any time" needs.
+                if (upgradeSystem != null)
+                {
+                    _unlockAbility = upgradeSystem.GetMethod(
+                        "UnlockAbility",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                    _getUnlocked = AccessTools.Method(upgradeSystem, "GetUnlocked");
+                }
+
                 _unlockedUpgradesProperty = upgradeSystem == null
                     ? null
                     : AccessTools.Property(upgradeSystem, "UnlockedUpgrades");
@@ -291,6 +308,7 @@ namespace RemotePlayEnhanced
                     + (_nodesPatched ? ", upgrade nodes unlock freely" : "")
                     + (_templeLevelField != null ? ", temple level maxed" : "")
                     + (_tierKept ? ", tier recalculation held" : "")
+                    + (_unlockAbility != null ? ", tree nodes unlocked directly" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -469,6 +487,75 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
+        /// Unlocks every node the open tree contains, ancestors included: each one
+        /// goes through UpgradeSystem.UnlockAbility, the same call the game's own
+        /// purchase uses. Runs once a second while the tree is on screen, and does
+        /// nothing when no tree is open.
+        /// </summary>
+        private static void UnlockTreeNodes()
+        {
+            if (_nodeType == null || _unlockAbility == null || _nodeUpgradeProperty == null)
+                return;
+
+            int now = Environment.TickCount;
+            int elapsed = unchecked(now - _lastTreePass);
+            if (elapsed >= 0 && elapsed < 1000)
+                return;
+            _lastTreePass = now;
+
+            try
+            {
+                UnityEngine.Object[] nodes = UnityEngine.Object.FindObjectsOfType(_nodeType);
+                if (nodes == null || nodes.Length == 0)
+                    return;
+
+                int unlocked = 0;
+
+                for (int i = 0; i < nodes.Length; i++)
+                {
+                    Component node = nodes[i] as Component;
+                    if (node == null)
+                        continue;
+
+                    object upgrade = _nodeUpgradeProperty.GetValue(node, null);
+                    if (upgrade == null || IsUnlocked(upgrade))
+                        continue;
+
+                    _unlockAbility.Invoke(null, new object[] { upgrade, false });
+                    unlocked++;
+                }
+
+                if (unlocked > 0)
+                {
+                    _treeUnlocked += unlocked;
+                    Plugin.Log.LogInfo(
+                        "FreeEverything: unlocked " + unlocked + " tree node(s); "
+                        + _treeUnlocked + " so far");
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("FreeEverything: tree unlock failed: " + e.Message);
+            }
+        }
+
+        private static bool IsUnlocked(object upgrade)
+        {
+            if (_getUnlocked == null)
+                return false;
+
+            try
+            {
+                object result = _getUnlocked.Invoke(null, new[] { upgrade });
+                return result is bool unlocked && unlocked;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Tops the counters back up. Unlocking spends points normally; this just
         /// makes sure there are always some, without hiding the real value from the
         /// game's own bookkeeping.
@@ -563,6 +650,8 @@ namespace RemotePlayEnhanced
 
             if (Enabled())
             {
+                UnlockTreeNodes();
+
                 if (!_applied)
                 {
                     _applied = true;
