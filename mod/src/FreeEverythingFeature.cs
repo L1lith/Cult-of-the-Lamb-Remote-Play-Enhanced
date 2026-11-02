@@ -55,9 +55,12 @@ namespace RemotePlayEnhanced
         private static bool _requirementsPatched;
         private static bool _nodesPatched;
         private static bool _historyPatched;
+        private static bool _statePatched;
         private static FieldInfo _requiresStructureField;
         private static PropertyInfo _requiresStructureProperty;
         private static FieldInfo _historyField;
+        private static FieldInfo _stateField;
+        private static object _availableState;
         private static PropertyInfo _dataManagerInstance;
         private static FieldInfo[] _treeTierFields = new FieldInfo[0];
         private static bool _tierLogged;
@@ -183,6 +186,37 @@ namespace RemotePlayEnhanced
                         AccessTools.Method(nodeType, "Configure"),
                         "ConfigurePrefix",
                         false);
+
+                    // Configure decides the node's state and returns early when a
+                    // requirement fails. Rather than satisfy each requirement in
+                    // turn - tiers, points, structures, prerequisites, each of which
+                    // turned out to be a different check - the decided state is
+                    // overridden after the fact: a node that finished as Locked is
+                    // set back to Available, and the menu's own visual update (which
+                    // runs after Configure) then draws it as available.
+                    _stateField = nodeType.GetField(
+                        "_state",
+                        BindingFlags.NonPublic | BindingFlags.Instance);
+
+                    if (_stateField != null)
+                    {
+                        Type stateType = _stateField.FieldType;
+                        try
+                        {
+                            _availableState = Enum.Parse(stateType, "Available");
+                        }
+                        catch (Exception)
+                        {
+                            _availableState = Enum.ToObject(stateType, 2);
+                        }
+
+                        _statePatched = Patch(
+                            AccessTools.Method(nodeType, "Configure", new[] { typeof(int) })
+                            ?? FirstMethod(nodeType, "Configure"),
+                            "ConfigurePostfix",
+                            true)
+                            || Patch(FirstMethod(nodeType, "Configure"), "ConfigurePostfix", true);
+                    }
                 }
 
                 _nodesPatched = Patch(
@@ -221,6 +255,7 @@ namespace RemotePlayEnhanced
                          + (_requirementsPatched ? ", upgrade requirements met" : "")
                          + (_nodesPatched ? ", locked prerequisites ignored" : "")
                          + (_historyPatched ? ", building requirements pre-filled" : "")
+                         + (_statePatched ? ", locked nodes force-opened" : "")
                          + (CountTiers() > 0 ? ", upgrade tiers open (" + CountTiers() + ")" : "")
                          + (_buildingsFreeField != null ? ", marked free" : "");
 
@@ -496,6 +531,31 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
+        /// Runs after the node has decided: a node that ended up Locked is put back
+        /// to Available. This is the one place all the requirement branches - tier,
+        /// points, structures, prerequisites - converge, so it does not matter which
+        /// of them refused.
+        /// </summary>
+        private static void ConfigurePostfix(object __instance)
+        {
+            if (!Enabled() || __instance == null || _stateField == null || _availableState == null)
+                return;
+
+            try
+            {
+                object state = _stateField.GetValue(__instance);
+                if (state == null || state.ToString() != "Locked")
+                    return;
+
+                _stateField.SetValue(__instance, _availableState);
+            }
+            catch (Exception)
+            {
+                // The node stays locked; nothing else is affected.
+            }
+        }
+
+        /// <summary>
         /// A node whose prerequisite is still locked answers as available, so an
         /// upgrade behind other locked upgrades can be selected and bought.
         /// </summary>
@@ -561,6 +621,30 @@ namespace RemotePlayEnhanced
             }
 
             Active = false;
+        }
+
+        private static MethodInfo FirstMethod(Type type, string name)
+        {
+            if (type == null)
+                return null;
+
+            try
+            {
+                MethodInfo[] methods = type.GetMethods(
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
+                for (int i = 0; i < methods.Length; i++)
+                {
+                    if (methods[i].Name == name)
+                        return methods[i];
+                }
+            }
+            catch (Exception)
+            {
+                // Reported by Patch when it gets a null method.
+            }
+
+            return null;
         }
 
         private static bool Patch(MethodInfo method, string hook, bool postfix)
