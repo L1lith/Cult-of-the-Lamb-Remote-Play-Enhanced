@@ -3,6 +3,11 @@
  *
  * Import it (`freePort(port)`) or run it (`node scripts/free-port.mjs [port]`).
  *
+ * Both address families are handled. A process can hold the port on IPv6 only,
+ * which is what "the port is free" followed by "port is already in use" looks
+ * like when only 127.0.0.1 was tested: Vite may bind either family, and on
+ * Windows the old `netstat -p tcp` listing hides every IPv6 listener.
+ *
  * Cross-platform on purpose: `lsof`/`fuser` on Linux and macOS, `netstat` +
  * `taskkill` on Windows. Uses only Node built-ins so it needs no install.
  */
@@ -13,7 +18,8 @@ import { pathToFileURL } from 'node:url';
 
 import { DEV_PORT } from './dev-port.mjs';
 
-export const sleepMs = sleep;
+/** Addresses the dev server could be blocked on. */
+const ADDRESSES = ['127.0.0.1', '::1'];
 
 function run(command, args) {
   try {
@@ -42,7 +48,8 @@ function pidsOnPosix(targetPort) {
 }
 
 function pidsOnWindows(targetPort) {
-  const output = run('netstat', ['-ano', '-p', 'tcp']);
+  // No `-p` filter: that only lists IPv4 and would miss an IPv6 listener.
+  const output = run('netstat', ['-ano']);
   const pids = new Set();
 
   for (const line of output.split('\n')) {
@@ -51,6 +58,7 @@ function pidsOnWindows(targetPort) {
 
     const [, local, , state, pid] = columns;
     if (!local.endsWith(`:${targetPort}`)) continue;
+    // TCP rows carry a state; UDP rows do not, and neither should match here.
     if (state !== 'LISTENING') continue;
     if (!/^\d+$/.test(pid)) continue;
 
@@ -73,7 +81,8 @@ function kill(pid) {
   }
 }
 
-export function canBind(targetPort) {
+/** True when the address can be bound right now. */
+function canBindOn(targetPort, address) {
   return new Promise((resolve) => {
     const server = createServer();
 
@@ -82,30 +91,51 @@ export function canBind(targetPort) {
       server.close(() => resolve(true));
     });
 
-    // Mirror Astro: bind the loopback address it serves on.
-    server.listen(targetPort, '127.0.0.1');
+    server.listen({ port: targetPort, host: address, exclusive: true });
   });
+}
+
+/** Reports which addresses are still taken, for the error message. */
+export async function blockedAddresses(targetPort) {
+  const blocked = [];
+
+  for (const address of ADDRESSES) {
+    if (!(await canBindOn(targetPort, address))) blocked.push(address);
+  }
+
+  return blocked;
 }
 
 /**
  * Stops whatever listens on the port and resolves once it can be bound again.
- * Returns true when the port is usable.
+ * Returns true when the port is usable on every address the server may use.
  */
 export async function freePort(port) {
-  const pids = process.platform === 'win32' ? pidsOnWindows(port) : pidsOnPosix(port);
+  let blocked = await blockedAddresses(port);
 
-  if (pids.length === 0) {
+  if (blocked.length === 0) {
     console.log(`dev port ${port} is free`);
     return true;
   }
 
+  const pids = process.platform === 'win32' ? pidsOnWindows(port) : pidsOnPosix(port);
+
+  if (pids.length === 0) {
+    console.error(
+      `dev port ${port} is taken on ${blocked.join(' and ')} but no owning ` +
+        'process could be identified; close it manually and try again.',
+    );
+    return false;
+  }
+
   for (const pid of pids) {
-    console.log(`dev port ${port} held by pid ${pid}, stopping it`);
+    console.log(`dev port ${port} held by pid ${pid} (${blocked.join(', ')}), stopping it`);
     kill(pid);
   }
 
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (await canBind(port)) {
+    blocked = await blockedAddresses(port);
+    if (blocked.length === 0) {
       console.log(`dev port ${port} is free`);
       return true;
     }
@@ -114,8 +144,8 @@ export async function freePort(port) {
   }
 
   console.error(
-    `dev port ${port} is still busy after killing ${pids.join(', ')}; ` +
-      'close the process holding it and try again.',
+    `dev port ${port} is still busy on ${blocked.join(' and ')} after killing ` +
+      `${pids.join(', ')}; close the process holding it and try again.`,
   );
 
   return false;

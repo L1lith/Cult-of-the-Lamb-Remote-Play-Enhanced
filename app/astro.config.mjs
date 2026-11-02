@@ -11,7 +11,7 @@ export default defineConfig({
   // applies its own default (4321) and would fail there when that port is busy.
   server: {
     port: DEV_PORT,
-    host: 'localhost',
+    host: '127.0.0.1',
   },
   vite: {
     clearScreen: false,
