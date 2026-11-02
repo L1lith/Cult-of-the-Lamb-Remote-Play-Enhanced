@@ -51,6 +51,7 @@ namespace RemotePlayEnhanced
         private static PropertyInfo _nodeUpgradeProperty;
         private static PropertyInfo _unlockedUpgradesProperty;
         private static bool _nodesPatched;
+        private static bool _tierKept;
 
         internal static void Install()
         {
@@ -180,6 +181,36 @@ namespace RemotePlayEnhanced
                     }
                 }
 
+                // UpdateTier writes the tier back from the player's progress, so a
+                // raised tier is overwritten the moment the menu refreshes - which is
+                // why "requires tier 2" persisted with the tier already set to 5.
+                // Skipping the recalculation leaves the raised value in place.
+                string[] treeTypes =
+                {
+                    "Lamb.UI.UIUpgradeTreeMenuController",
+                    "Lamb.UI.UIUpgradeTreeMenuBase`1",
+                };
+
+                foreach (string name in treeTypes)
+                {
+                    MethodInfo updateTier = AccessTools.Method(AccessTools.TypeByName(name), "UpdateTier");
+                    if (updateTier == null)
+                        continue;
+
+                    try
+                    {
+                        _harmony.Patch(
+                            updateTier,
+                            prefix: new HarmonyMethod(Resolve("KeepTierPrefix")));
+                        _tierKept = true;
+                    }
+                    catch (Exception e)
+                    {
+                        Plugin.Log.LogWarning(
+                            "FreeEverything: could not keep tier on " + name + ": " + e.Message);
+                    }
+                }
+
                 _unlockedUpgradesProperty = upgradeSystem == null
                     ? null
                     : AccessTools.Property(upgradeSystem, "UnlockedUpgrades");
@@ -259,6 +290,7 @@ namespace RemotePlayEnhanced
                     + (_upgradeTreeTierField != null ? ", upgrade tiers open" : "")
                     + (_nodesPatched ? ", upgrade nodes unlock freely" : "")
                     + (_templeLevelField != null ? ", temple level maxed" : "")
+                    + (_tierKept ? ", tier recalculation held" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -347,6 +379,16 @@ namespace RemotePlayEnhanced
         /// Every node answers "available" while the setting is on, so a cult
         /// upgrade sitting behind other locked upgrades can be bought directly.
         /// </summary>
+        /// <summary>
+        /// Keeps the raised tier in place: the menu recomputes it from progress on
+        /// every refresh, so without this the value is reset and any requirement
+        /// phrased as "needs tier N" fails again.
+        /// </summary>
+        private static bool KeepTierPrefix()
+        {
+            return !Enabled();
+        }
+
         private static bool NodeAvailablePrefix(ref bool __result)
         {
             if (!Enabled())
