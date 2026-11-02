@@ -39,9 +39,6 @@ namespace RemotePlayEnhanced
         /// <summary>How often the counters are topped up, in milliseconds.</summary>
         private const int RestockMs = 250;
 
-        /// <summary>Top temple level (CULT VI).</summary>
-        private const int HighestTempleLevel = 6;
-
         /// <summary>Highest upgrade tier index the tree has; opening all of them.</summary>
         private const int HighestTier = 5;
 
@@ -79,7 +76,7 @@ namespace RemotePlayEnhanced
         private static int _pendingSince;
         private static MethodInfo _setStateForAll;
         private static bool _unstickLogged;
-        private static bool _templeLogged;
+        private static bool _templeRepaired;
         private static bool _tierLogged;
         private static bool _applied;
         private static bool _refunding;
@@ -386,7 +383,7 @@ namespace RemotePlayEnhanced
             Stock(_abilityPointsProperty);
             Stock(_disciplePointsProperty);
             StockTier();
-            StepTempleLevel();
+            RepairTempleLevel();
         }
 
         /// <summary>
@@ -471,15 +468,20 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// Raises the temple level by a single stage when it is below the top, rather
-        /// than jumping to it. The temple's upgrade is a world sequence with its own
-        /// animation; stepping lets each stage run and finish instead of asking for
-        /// five upgrades at once.
+        /// Puts the temple counter back to zero, once, when the cheat is enabled.
+        ///
+        /// Earlier builds forced it to 6 while the temple structure itself was still
+        /// level 1. That mismatch is what makes the first cult upgrade start a temple
+        /// rebuild that cannot complete - the softlock - and it persisted in the save.
+        /// Nothing here raises the level any more: buying the cult upgrades does that,
+        /// one stage at a time, the way the game expects.
         /// </summary>
-        private static void StepTempleLevel()
+        private static void RepairTempleLevel()
         {
-            if (_templeLevelField == null || _dataManagerInstance == null)
+            if (_templeRepaired || _templeLevelField == null || _dataManagerInstance == null)
                 return;
+
+            _templeRepaired = true;
 
             try
             {
@@ -488,33 +490,26 @@ namespace RemotePlayEnhanced
                     return;
 
                 int current = ReadInt(_templeLevelField, instance);
-                if (current >= HighestTempleLevel)
+                if (current <= 0)
+                {
+                    Plugin.Log.LogInfo("FreeEverything: temple level already " + current);
                     return;
+                }
 
                 Type fieldType = _templeLevelField.FieldType;
                 object value = fieldType.IsEnum
-                    ? Enum.ToObject(fieldType, current + 1)
-                    : Convert.ChangeType(current + 1, fieldType);
+                    ? Enum.ToObject(fieldType, 0)
+                    : Convert.ChangeType(0, fieldType);
 
                 _templeLevelField.SetValue(instance, value);
-
-                if (!_templeLogged)
-                {
-                    _templeLogged = true;
-                    Plugin.Log.LogInfo(
-                        "FreeEverything: temple level " + current + " -> " + (current + 1)
-                        + " (" + fieldType.Name + ")");
-                }
+                Plugin.Log.LogInfo(
+                    "FreeEverything: repaired temple level " + current + " -> 0"
+                    + " (it did not match the temple structure)");
             }
             catch (Exception e)
             {
-                if (!_templeLogged)
-                {
-                    _templeLogged = true;
-                    Plugin.Log.LogWarning(
-                        "FreeEverything: could not step temple level: "
-                        + e.GetType().Name + ": " + e.Message);
-                }
+                Plugin.Log.LogWarning(
+                    "FreeEverything: could not repair temple level: " + e.Message);
             }
         }
 
