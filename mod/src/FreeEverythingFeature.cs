@@ -45,6 +45,7 @@ namespace RemotePlayEnhanced
         private static PropertyInfo _disciplePointsProperty;
         private static PropertyInfo _dataManagerInstance;
         private static FieldInfo _upgradeTreeTierField;
+        private static FieldInfo _templeLevelField;
         private static Type _nodeType;
         private static FieldInfo _requiresUpgradeField;
         private static PropertyInfo _nodeUpgradeProperty;
@@ -121,6 +122,14 @@ namespace RemotePlayEnhanced
                 _upgradeTreeTierField = dataManager == null
                     ? null
                     : AccessTools.Field(dataManager, "CurrentUpgradeTreeTier");
+
+                // The centre line (CULT II, CULT III, ...) is not an upgrade node
+                // at all: UICultUpgradeProgressNode.Config compares its level
+                // against DataManager.TempleLevel, so the line stays locked however
+                // many points or tiers are open. Raising the temple level opens it.
+                _templeLevelField = dataManager == null
+                    ? null
+                    : AccessTools.Field(dataManager, "TempleLevel");
 
                 // Nodes gate themselves on the chain of upgrades that must come
                 // before them, so with only the tiers opened the deeper cult
@@ -249,6 +258,7 @@ namespace RemotePlayEnhanced
                     + (_pointsPatched ? ", upgrade points kept stocked" : "")
                     + (_upgradeTreeTierField != null ? ", upgrade tiers open" : "")
                     + (_nodesPatched ? ", upgrade nodes unlock freely" : "")
+                    + (_templeLevelField != null ? ", temple level maxed" : "")
                     + (_buildingsFreeField != null ? ", marked free" : "");
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -329,6 +339,9 @@ namespace RemotePlayEnhanced
 
         /// <summary>Highest upgrade tier index the tree has; opening all of them.</summary>
         private const int HighestTier = 5;
+
+        /// <summary>Temple level the centre cult line ends at (CULT I .. CULT VI).</summary>
+        private const int HighestTempleLevel = 6;
 
         /// <summary>
         /// Every node answers "available" while the setting is on, so a cult
@@ -423,6 +436,35 @@ namespace RemotePlayEnhanced
             Stock(_abilityPointsProperty);
             Stock(_disciplePointsProperty);
             StockTier();
+            StockTempleLevel();
+        }
+
+        /// <summary>
+        /// Raises the temple level, which is what the centre cult line compares
+        /// against. CULT II, CULT III and friends then read as unlocked and can be
+        /// bought like any other upgrade.
+        /// </summary>
+        private static void StockTempleLevel()
+        {
+            if (_templeLevelField == null || _dataManagerInstance == null)
+                return;
+
+            try
+            {
+                object instance = _dataManagerInstance.GetValue(null, null);
+                if (instance == null)
+                    return;
+
+                object current = _templeLevelField.GetValue(instance);
+                if (current is int level && level >= HighestTempleLevel)
+                    return;
+
+                _templeLevelField.SetValue(instance, HighestTempleLevel);
+            }
+            catch (Exception)
+            {
+                // The save data may not exist yet; next tick will try again.
+            }
         }
 
         /// <summary>
