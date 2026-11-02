@@ -117,6 +117,7 @@ namespace RemotePlayEnhanced
         internal Setting<bool> EnableCoopLandPurchase;
         internal Setting<bool> EnableInGameSettings;
         internal Setting<bool> FreeEverything;
+        internal Setting<bool> FastActions;
 
         internal Setting<float> MergeDistance;
         internal Setting<float> SplitDistance;
@@ -173,6 +174,8 @@ namespace RemotePlayEnhanced
                 ini.GetBool("Features", "InGameSettings", true));
             config.FreeEverything = new Setting<bool>(
                 ini.GetBool("Features", "FreeEverything", false));
+            config.FastActions = new Setting<bool>(
+                ini.GetBool("Features", "FastActions", false));
 
             config.MergeDistance = new Setting<float>(
                 ini.GetFloat("Camera", "MergeDistance", 8f, 1f, 200f));
@@ -217,6 +220,7 @@ namespace RemotePlayEnhanced
             ini.Set("Features", "CoopLandPurchase", Bool(EnableCoopLandPurchase.Value));
             ini.Set("Features", "InGameSettings", Bool(EnableInGameSettings.Value));
             ini.Set("Features", "FreeEverything", Bool(FreeEverything.Value));
+            ini.Set("Features", "FastActions", Bool(FastActions.Value));
             ini.Set("Camera", "MergeDistance", Float(MergeDistance.Value));
             ini.Set("Camera", "SplitDistance", Float(SplitDistance.Value));
             ini.Set("Camera", "TransitionMs", CameraTransitionMs.Value.ToString(CultureInfo.InvariantCulture));

@@ -15,6 +15,7 @@ pub struct ModConfig {
     pub coop_land_purchase: bool,
     pub in_game_settings: bool,
     pub free_everything: bool,
+    pub fast_actions: bool,
     pub merge_distance: f64,
     pub split_distance: f64,
     pub transition_ms: i32,
@@ -37,6 +38,7 @@ impl Default for ModConfig {
             coop_land_purchase: true,
             in_game_settings: true,
             free_everything: false,
+            fast_actions: false,
             merge_distance: 8.0,
             split_distance: 10.0,
             transition_ms: 250,
@@ -95,6 +97,9 @@ impl ModConfig {
                 }
                 ("Features", "InGameSettings") => {
                     config.in_game_settings = parse_bool(value, config.in_game_settings);
+                }
+                ("Features", "FastActions") => {
+                    config.fast_actions = parse_bool(value, config.fast_actions);
                 }
                 ("Features", "FreeEverything") => {
                     config.free_everything = parse_bool(value, config.free_everything);
@@ -170,6 +175,7 @@ impl ModConfig {
              CoopLandPurchase = {}\n\
              InGameSettings = {}\n\
              FreeEverything = {}\n\
+             FastActions = {}\n\
              \n\
              [Camera]\n\
              MergeDistance = {}\n\
@@ -193,6 +199,7 @@ impl ModConfig {
             self.coop_land_purchase,
             self.in_game_settings,
             self.free_everything,
+            self.fast_actions,
             self.merge_distance,
             self.split_distance,
             self.transition_ms,
@@ -311,6 +318,7 @@ mod tests {
             "CoopLandPurchase = true",
             "InGameSettings = true",
             "FreeEverything = false",
+            "FastActions = false",
             "[Camera]",
             "SplitDistance = 10",
             "[Dialogue]",

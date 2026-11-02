@@ -697,6 +697,7 @@ namespace RemotePlayEnhanced
         private static void BuildCheatsPage()
         {
             AddToggle("Everything is free", Plugin.Settings.FreeEverything);
+            AddToggle("Instant build and harvest", Plugin.Settings.FastActions);
         }
 
         private static void BuildTithePage()
@@ -1058,8 +1059,9 @@ namespace RemotePlayEnhanced
         {
             try
             {
-                Plugin.Settings.Save(Path.Combine(Plugin.ModDirectory, "config.cfg"));
-                Plugin.Log.LogInfo("InGameSettings: " + what);
+                string path = Path.Combine(Plugin.ModDirectory, "config.cfg");
+                Plugin.Settings.Save(path);
+                Plugin.Log.LogInfo("InGameSettings: " + what + " (saved " + path + ")");
             }
             catch (Exception e)
             {
