@@ -1,10 +1,7 @@
 /**
- * Frees the dev server port before Astro binds it.
+ * Free a TCP port before a dev server binds it.
  *
- * A crashed dev server or a leftover `tauri dev` often keeps the port open,
- * and Astro is configured with strictPort, so the next run dies with
- * "port is already in use". This script finds whatever is listening on the
- * port and terminates it, then waits until the port actually accepts a bind.
+ * Import it (`freePort(port)`) or run it (`node scripts/free-port.mjs [port]`).
  *
  * Cross-platform on purpose: `lsof`/`fuser` on Linux and macOS, `netstat` +
  * `taskkill` on Windows. Uses only Node built-ins so it needs no install.
@@ -12,10 +9,11 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 
 import { DEV_PORT } from './dev-port.mjs';
 
-const port = Number(process.argv[2] ?? DEV_PORT);
+export const sleepMs = sleep;
 
 function run(command, args) {
   try {
@@ -37,12 +35,10 @@ function pidsOnPosix(targetPort) {
 
   if (byLsof.length > 0) return byLsof;
 
-  const byFuser = run('fuser', [`${targetPort}/tcp`])
+  return run('fuser', [`${targetPort}/tcp`])
     .split(/\s+/)
     .map((line) => line.trim())
     .filter((value) => /^\d+$/.test(value));
-
-  return byFuser;
 }
 
 function pidsOnWindows(targetPort) {
@@ -77,7 +73,7 @@ function kill(pid) {
   }
 }
 
-function canBind(targetPort) {
+export function canBind(targetPort) {
   return new Promise((resolve) => {
     const server = createServer();
 
@@ -91,30 +87,45 @@ function canBind(targetPort) {
   });
 }
 
-const pids =
-  process.platform === 'win32' ? pidsOnWindows(port) : pidsOnPosix(port);
+/**
+ * Stops whatever listens on the port and resolves once it can be bound again.
+ * Returns true when the port is usable.
+ */
+export async function freePort(port) {
+  const pids = process.platform === 'win32' ? pidsOnWindows(port) : pidsOnPosix(port);
 
-if (pids.length === 0) {
-  console.log(`dev port ${port} is free`);
-  process.exit(0);
-}
-
-for (const pid of pids) {
-  console.log(`dev port ${port} held by pid ${pid}, stopping it`);
-  kill(pid);
-}
-
-for (let attempt = 0; attempt < 20; attempt += 1) {
-  if (await canBind(port)) {
+  if (pids.length === 0) {
     console.log(`dev port ${port} is free`);
-    process.exit(0);
+    return true;
   }
 
-  await sleep(150);
+  for (const pid of pids) {
+    console.log(`dev port ${port} held by pid ${pid}, stopping it`);
+    kill(pid);
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (await canBind(port)) {
+      console.log(`dev port ${port} is free`);
+      return true;
+    }
+
+    await sleep(150);
+  }
+
+  console.error(
+    `dev port ${port} is still busy after killing ${pids.join(', ')}; ` +
+      'close the process holding it and try again.',
+  );
+
+  return false;
 }
 
-console.error(
-  `dev port ${port} is still busy after killing ${pids.join(', ')}; ` +
-    'close the process holding it and try again.',
-);
-process.exit(1);
+const invokedDirectly =
+  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (invokedDirectly) {
+  const port = Number(process.argv[2] ?? DEV_PORT);
+  const freed = await freePort(port);
+  process.exit(freed ? 0 : 1);
+}

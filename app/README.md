@@ -84,13 +84,21 @@ crates.
 
 The dev server runs on **4322**, not Astro's default 4321, so it cannot collide
 with another Astro or Vite project. The port lives in `scripts/dev-port.mjs`;
-`astro.config.mjs` imports it, and `src-tauri/tauri.conf.json` repeats it as
-`devUrl` because that file cannot import JavaScript.
+`astro.config.mjs` imports it for `server.port`, and
+`src-tauri/tauri.conf.json` repeats it as `devUrl` because that file cannot
+import JavaScript.
 
-`npm run dev` and `npm run tauri` both run `scripts/free-port.mjs` first, through
-npm's `predev` and `pretauri` hooks. It finds whatever is holding the port and
-terminates it, then waits until the port can actually be bound, so a crashed
-previous run no longer stops the next one.
+`npm run dev` is a small wrapper (`scripts/dev.mjs`) that clears the port and
+then starts Astro with `--port 4322` on the command line. The command-line flag
+matters: setting only `vite.server.port` leaves Astro free to fall back to 4321,
+which is how "port 4321 is already in use" could still appear after the port had
+moved.
+
+Clearing the port is `scripts/free-port.mjs`, also available as
+`npm run pretauri`'s hook. It finds whatever is listening and stops it
+(`lsof`/`fuser` on Linux and macOS, `netstat` + `taskkill` on Windows), then
+waits until the port can actually be bound, so a crashed run no longer blocks
+the next one.
 
 ## Config model
 

@@ -7,6 +7,12 @@ export default defineConfig({
   integrations: [solid()],
   output: 'static',
   outDir: './dist',
+  // Astro's dev server port. `vite.server.port` alone is not enough: Astro
+  // applies its own default (4321) and would fail there when that port is busy.
+  server: {
+    port: DEV_PORT,
+    host: 'localhost',
+  },
   vite: {
     clearScreen: false,
     server: {
