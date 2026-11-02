@@ -26,7 +26,7 @@ plugins and cannot run without BepInEx.
 ```bash
 cd app
 npm install
-npm run dev          # browser preview; config is stored in localStorage
+npm run dev          # browser preview on http://localhost:4322
 npm run tauri dev    # real shell; needs Rust + Tauri system dependencies
 ```
 
@@ -79,6 +79,18 @@ The JavaScript tests cover config parsing, formatting, validation and
 capability reports. The Rust `rpe-core` crate covers the same config model plus
 Steam library parsing and standalone bundle deployment, with no external
 crates.
+
+### Dev server port
+
+The dev server runs on **4322**, not Astro's default 4321, so it cannot collide
+with another Astro or Vite project. The port lives in `scripts/dev-port.mjs`;
+`astro.config.mjs` imports it, and `src-tauri/tauri.conf.json` repeats it as
+`devUrl` because that file cannot import JavaScript.
+
+`npm run dev` and `npm run tauri` both run `scripts/free-port.mjs` first, through
+npm's `predev` and `pretauri` hooks. It finds whatever is holding the port and
+terminates it, then waits until the port can actually be bound, so a crashed
+previous run no longer stops the next one.
 
 ## Config model
 

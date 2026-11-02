@@ -5,6 +5,8 @@
   "version": "0.1.0",
   "description": "Desktop companion for the Remote Play Enhanced Cult of the Lamb mod",
   "scripts": {
+    "pretauri": "node scripts/free-port.mjs",
+    "predev": "node scripts/free-port.mjs",
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
