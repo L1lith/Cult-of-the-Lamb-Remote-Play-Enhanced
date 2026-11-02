@@ -55,7 +55,7 @@ namespace RemotePlayEnhanced
         private static bool _requirementsPatched;
         private static bool _nodesPatched;
         private static PropertyInfo _dataManagerInstance;
-        private static FieldInfo _upgradeTreeTierField;
+        private static FieldInfo[] _treeTierFields = new FieldInfo[0];
         private static bool _tierLogged;
         private static bool _applied;
         private static bool _baseline;
@@ -170,9 +170,19 @@ namespace RemotePlayEnhanced
                 _dataManagerInstance = dataManager == null
                     ? null
                     : AccessTools.Property(dataManager, "Instance");
-                _upgradeTreeTierField = dataManager == null
-                    ? null
-                    : AccessTools.Field(dataManager, "CurrentUpgradeTreeTier");
+                // Three separate tier counters, one per tab of the upgrade menu:
+                // the cult/buildings tab, the DLC tab, and the player-upgrades tab
+                // (which is where CULT II..VI live). Raising only the first left the
+                // others reporting tier 1, so the card still said "Requires Tier 2".
+                if (dataManager != null)
+                {
+                    _treeTierFields = new[]
+                    {
+                        AccessTools.Field(dataManager, "CurrentUpgradeTreeTier"),
+                        AccessTools.Field(dataManager, "CurrentPlayerUpgradeTreeTier"),
+                        AccessTools.Field(dataManager, "DLCCurrentUpgradeTreeTier"),
+                    };
+                }
 
                 Active = true;
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
@@ -180,7 +190,7 @@ namespace RemotePlayEnhanced
                          + (_pointsPatched ? ", upgrade points kept stocked" : "")
                          + (_requirementsPatched ? ", upgrade requirements met" : "")
                          + (_nodesPatched ? ", locked prerequisites ignored" : "")
-                         + (_upgradeTreeTierField != null ? ", upgrade tiers open" : "")
+                         + (CountTiers() > 0 ? ", upgrade tiers open (" + CountTiers() + ")" : "")
                          + (_buildingsFreeField != null ? ", marked free" : "");
 
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
@@ -245,44 +255,78 @@ namespace RemotePlayEnhanced
         /// compare against, so raising it is enough for the whole tree to be
         /// offered; buying a node still goes through the game's own purchase path.
         /// </summary>
+        private static int CountTiers()
+        {
+            int count = 0;
+            for (int i = 0; i < _treeTierFields.Length; i++)
+            {
+                if (_treeTierFields[i] != null)
+                    count++;
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// Opens every row of every tab. Each tab has its own counter, and they are
+        /// enum-typed (TreeTier), so the value is converted to the field's own type -
+        /// writing a boxed int throws and used to fail silently.
+        /// </summary>
         private static void StockTier()
         {
-            if (_upgradeTreeTierField == null || _dataManagerInstance == null)
+            if (_dataManagerInstance == null || _treeTierFields.Length == 0)
                 return;
+
+            object instance;
 
             try
             {
-                object instance = _dataManagerInstance.GetValue(null, null);
-                if (instance == null)
-                    return;
-
-                int current = ReadInt(_upgradeTreeTierField, instance);
-                if (current >= HighestTier)
-                    return;
-
-                Type fieldType = _upgradeTreeTierField.FieldType;
-                object value = fieldType.IsEnum
-                    ? Enum.ToObject(fieldType, HighestTier)
-                    : Convert.ChangeType(HighestTier, fieldType);
-
-                _upgradeTreeTierField.SetValue(instance, value);
-
-                if (!_tierLogged)
-                {
-                    _tierLogged = true;
-                    Plugin.Log.LogInfo(
-                        "FreeEverything: upgrade tree tier " + current + " -> "
-                        + HighestTier + " (" + fieldType.Name + ")");
-                }
+                instance = _dataManagerInstance.GetValue(null, null);
             }
-            catch (Exception e)
+            catch (Exception)
             {
-                if (!_tierLogged)
+                return;
+            }
+
+            if (instance == null)
+                return;
+
+            for (int i = 0; i < _treeTierFields.Length; i++)
+            {
+                FieldInfo field = _treeTierFields[i];
+                if (field == null)
+                    continue;
+
+                try
                 {
-                    _tierLogged = true;
-                    Plugin.Log.LogWarning(
-                        "FreeEverything: could not raise upgrade tree tier: "
-                        + e.GetType().Name + ": " + e.Message);
+                    int current = ReadInt(field, instance);
+                    if (current >= HighestTier)
+                        continue;
+
+                    Type fieldType = field.FieldType;
+                    object value = fieldType.IsEnum
+                        ? Enum.ToObject(fieldType, HighestTier)
+                        : Convert.ChangeType(HighestTier, fieldType);
+
+                    field.SetValue(instance, value);
+
+                    if (!_tierLogged)
+                    {
+                        _tierLogged = true;
+                        Plugin.Log.LogInfo(
+                            "FreeEverything: " + field.Name + " " + current + " -> "
+                            + HighestTier + " (" + fieldType.Name + ")");
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (!_tierLogged)
+                    {
+                        _tierLogged = true;
+                        Plugin.Log.LogWarning(
+                            "FreeEverything: could not raise " + field.Name + ": "
+                            + e.GetType().Name + ": " + e.Message);
+                    }
                 }
             }
         }
