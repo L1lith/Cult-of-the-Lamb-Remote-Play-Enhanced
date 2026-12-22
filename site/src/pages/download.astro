@@ -1,0 +1,55 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import DownloadPicker from '../components/DownloadPicker.jsx';
+---
+
+<BaseLayout
+  title="Download Remote Play Enhanced"
+  description="Download the latest Remote Play Enhanced desktop app for Windows, macOS or Linux, or the standalone mod zip."
+>
+  <div class="page">
+    <header class="page-head">
+      <p class="eyebrow">Downloads</p>
+      <h1>Download Remote Play Enhanced</h1>
+      <p class="lead">
+        The page detects your system and lists the installers attached to the latest
+        published release. You can choose another platform if you are downloading for
+        a different machine.
+      </p>
+    </header>
+
+    <DownloadPicker client:load />
+
+    <section class="section">
+      <h2>Install with the desktop app</h2>
+      <div class="cards two">
+        <article class="card">
+          <h3>Windows, macOS or Linux app</h3>
+          <ul>
+            <li>Open the app and let it find the game through the Steam libraries, or set the game folder manually.</li>
+            <li>Choose <strong>Install / repair standalone mod</strong>.</li>
+            <li>If BepInEx already owns <code>winhttp.dll</code>, choose <strong>Back up and replace</strong> to keep a timestamped backup.</li>
+            <li>Launch the game normally or with <strong>Launch through Steam</strong>.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Manual mod zip</h3>
+          <ul>
+            <li>Close the game and extract <code>RemotePlayEnhanced.zip</code> into the Cult of the Lamb folder next to <code>Cult Of The Lamb.exe</code>.</li>
+            <li>The zip creates <code>winhttp.dll</code>, <code>doorstop_config.ini</code> and the <code>RemotePlayEnhanced/</code> folder.</li>
+            <li>Rename any existing <code>winhttp.dll</code> and <code>doorstop_config.ini</code> first if another loader is installed.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Before you install</h2>
+      <div class="callout">
+        The game mod targets the Windows x64 Steam build of Cult of the Lamb
+        (Unity 2022.3.62f2). The bundled Doorstop proxy is Windows x64. BepInEx and
+        Thunderstore plugins are not loaded by this standalone loader.
+      </div>
+    </section>
+  </div>
+</BaseLayout>

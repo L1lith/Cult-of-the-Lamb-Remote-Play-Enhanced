@@ -1,7 +1,8 @@
-name: build-app
+name: ci-app
 
 on:
   push:
+    branches: [master, main]
     paths:
       - "app/**"
       - "mod/**"
@@ -18,7 +19,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   mod:
@@ -124,26 +125,8 @@ jobs:
         env:
           ASTRO_TELEMETRY_DISABLED: "1"
 
-      - name: Build app without release
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
-        uses: tauri-apps/tauri-action@v0
+      - name: Build app
+        uses: tauri-apps/tauri-action@v1
         with:
           projectPath: app
           args: --no-bundle
-
-      - name: Build and draft release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          projectPath: app
-          tagName: app-v__VERSION__
-          releaseName: "Remote Play Enhanced v__VERSION__"
-          releaseBody: |
-            Desktop companion for the Remote Play Enhanced mod.
-            See the assets below for installers and updater signatures.
-          releaseDraft: true
-          prerelease: false

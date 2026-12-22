@@ -46,7 +46,7 @@
       "endpoints": [
         "https://github.com/L1lith/Cult-of-the-Lamb-Remote-Play-Enhanced/releases/latest/download/latest.json"
       ],
-      "pubkey": "REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY"
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEzMDBEMEEyMUQwQjU1NDEKUldSQlZRc2RvdEFBRTdmSjV1NmdkaWowWnNOVWUyM2h4WnRkazJYUk9EREd4VEkzbVBKSUdzOXIK"
     }
   }
 }

@@ -1,7 +1,6 @@
 /**
  * Thin bridge to the Tauri shell. In a plain browser (`npm run dev`) the app
- * still runs with a localStorage-backed config so the UI can be developed and
- * tested without Rust.
+ * still runs in demo mode so the UI can be developed and tested without Rust.
  */
 
 const DEMO_CONFIG_KEY = 'rpe.demo.config';
@@ -24,6 +23,7 @@ export async function getAppState() {
       loaderInstalled: false,
       modInstalled: false,
       modVersion: null,
+      appVersion: '0.1.0',
       configText: localStorage.getItem(DEMO_CONFIG_KEY) ?? '',
       capabilitiesText: null,
       configPath: null,
@@ -69,23 +69,36 @@ export async function openPath(path) {
   return invoke('open_path', { path });
 }
 
+/**
+ * Ask the Rust shell whether a newer signed build exists.
+ *
+ * Returns `{ currentVersion, update, error }`: `update: null, error: null`
+ * means up to date, while a non-null `error` means the check could not be
+ * completed.
+ */
 export async function checkForUpdates() {
   if (!isTauri()) {
-    return { available: false, reason: 'Updates require the desktop app.' };
+    return {
+      currentVersion: '0.1.0',
+      update: null,
+      error: 'Updates require the desktop app.',
+    };
   }
 
-  const updater = await import('@tauri-apps/plugin-updater');
-  const update = await updater.check();
-  if (!update) return { available: false };
+  return invoke('check_for_updates');
+}
 
-  return {
-    available: true,
-    version: update.version,
-    body: update.body ?? '',
-    install: async () => {
-      await update.downloadAndInstall();
-      const process = await import('@tauri-apps/plugin-process');
-      await process.relaunch();
-    },
-  };
+/** Download and install the update found by `checkForUpdates`, then restart. */
+export async function installUpdate() {
+  if (!isTauri()) {
+    throw new Error('Installing an update requires the desktop app.');
+  }
+  return invoke('install_update');
+}
+
+/** Subscribe to download/install progress from the Rust updater. */
+export async function onUpdateProgress(handler) {
+  if (!isTauri()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen('update://progress', (event) => handler(event.payload));
 }

@@ -10,6 +10,8 @@ The mod does not use BepInEx. It ships its own UnityDoorstop 4.5 proxy, bootstra
 and Harmony 2 runtime, so it loads directly into the game folder. The trade-off
 is that BepInEx plugins and Thunderstore mods cannot be loaded alongside it.
 
+Website and downloads: [cotl-rpe.webslc.com](https://cotl-rpe.webslc.com)
+
 > **Scope:** designed and tested against the Windows x64 Steam build of *Cult of
 > the Lamb* (Unity 2022.3.62f2). The bundled Doorstop proxy is Windows x64 only.
 > See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture, verified game
@@ -19,8 +21,9 @@ is that BepInEx plugins and Thunderstore mods cannot be loaded alongside it.
 
 ### Desktop app (recommended)
 
-1. Download the latest app release for your platform from the repository's
-   Releases page.
+1. Download the latest app release for your platform from
+   [cotl-rpe.webslc.com/download](https://cotl-rpe.webslc.com/download) or the
+   repository's Releases page.
 2. Open the app; it locates *Cult of the Lamb* through the Steam library folders
    or accepts a manual game-folder path.
 3. Choose **Install / repair standalone mod**.
@@ -33,8 +36,8 @@ loader. The app can also remove the mod and loader it installed.
 
 ### Manual install
 
-Download the standalone `mod-v*` release zip and extract it into the game folder
-so the layout is:
+Download `RemotePlayEnhanced.zip` from the latest release (or a `mod-v*` release)
+and extract it into the game folder so the layout is:
 
 ```
 Cult of the Lamb/
@@ -168,23 +171,70 @@ mod/bin/Release/RemotePlayEnhanced.dll, 0Harmony.dll,
 mod/bootstrap/bin/Release/Bootstrap.dll
 ```
 
-The same tree is assembled by CI in `.github/workflows/mod.yml` and
-`.github/workflows/app.yml`. Pushing a `mod-v*` tag builds and publishes the
-standalone zip; pushes and pull requests build and test both projects.
+# Website (Astro + SolidJS)
+cd site
+npm install
+npm test
+npm run build
+```
+
+The same bundle tree is assembled by CI in `.github/workflows/mod.yml` and
+`.github/workflows/app.yml`; pushes and pull requests build and test both
+projects.
+
+## Releases and updates
+
+The desktop app and mod use an automated release workflow modelled on
+[Deepsand's release process](https://github.com/L1lith/Deepsand):
+
+1. Bump the same version in `app/package.json`, `app/src-tauri/tauri.conf.json`
+   and `app/src-tauri/Cargo.toml`, and write `docs/release-notes/v<version>.md`.
+2. Push `master`, then push `master:release` (or run the **release** workflow
+   from the Actions tab).
+3. `.github/workflows/release.yml` creates a single draft release, builds and
+   attaches `RemotePlayEnhanced.zip`, then builds the desktop app for Windows,
+   Linux (x86_64 and ARM64) and macOS (Apple Silicon and Intel), signing updater
+   artifacts and generating `latest.json`.
+4. Review the draft and publish it. Published releases expose the installer
+   downloads and the signed `latest.json` update manifest.
+
+The app checks for updates shortly after launch. When a newer signed release is
+available, it shows an update notice with an **Install update** button; the
+**App updates** card also checks on demand and shows download/install progress.
+Installing downloads and verifies the update, swaps the app, and restarts it.
+The updater is implemented in Rust (`app/src-tauri/src/update.rs`) and the
+webview has no updater permission of its own.
+
+Signing requires the repository secret `TAURI_SIGNING_PRIVATE_KEY` (the private
+key contents or path; `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is optional when the
+key has no password). The matching public key is pinned in
+`app/src-tauri/tauri.conf.json`. The private key must never be committed.
+
+### GitHub Pages website
+
+The static site lives in [`site/`](site) and is built with Astro and SolidJS.
+`.github/workflows/pages.yml` deploys it to GitHub Pages on pushes to `master`.
+The custom domain is `cotl-rpe.webslc.com` (`site/public/CNAME`); DNS needs a
+`CNAME` record for `cotl-rpe` pointing to `l1lith.github.io`. The Download page
+reads the latest published GitHub release and lists the matching installers and
+standalone mod zip. See [`site/README.md`](site/README.md).
 
 ## Project layout
 
 ```
 docs/DESIGN.md              architecture, verified findings, version tolerance
+docs/release-notes/         release notes read by the release workflow
 loader/                     Doorstop 4.5 proxy, config and LGPL license
 mod/                        standalone C# mod and Doorstop bootstrap
   src/                      feature code, split-screen math, config and logging
   bootstrap/                Doorstop entry point and assembly resolver
 app/                        Tauri 2 + Astro + SolidJS desktop companion
   src/                      frontend UI and bridge
+  src-tauri/src/update.rs   signed updater commands and progress events
   src-tauri/core/           dependency-free Rust config/Steam/deploy library
   tests/                    node:test frontend/config tests
-.github/workflows/          CI builds and release packaging
+site/                       Astro + SolidJS GitHub Pages website
+.github/workflows/          CI, release and GitHub Pages workflows
 ```
 
 The mod contains no compile-time reference to `Assembly-CSharp.dll`; game types

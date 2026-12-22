@@ -6,6 +6,8 @@ mod/bootstrap/obj/
 app/target/
 app/dist/
 app/.astro/
+site/dist/
+site/.astro/
 app/src-tauri/target/
 app/src-tauri/core/target/
 app/src-tauri/gen/
@@ -18,6 +20,7 @@ app/src-tauri/resources/bundle/**
 
 # Local tooling
 .tmp-inspect/
+.tauri/
 .vs/
 .vscode/
 *.user

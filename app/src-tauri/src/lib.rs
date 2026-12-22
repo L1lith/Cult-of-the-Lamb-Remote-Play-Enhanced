@@ -7,6 +7,8 @@ use serde::Serialize;
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 
+mod update;
+
 /// Cult of the Lamb's Steam application id.
 const STEAM_APP_ID: &str = "1313140";
 
@@ -29,6 +31,7 @@ struct DesktopState {
     capabilities_text: Option<String>,
     config_path: Option<String>,
     mod_dir: Option<String>,
+    app_version: String,
     notice: Option<String>,
 }
 
@@ -66,6 +69,7 @@ fn get_app_state(override_dir: Option<String>) -> DesktopState {
         capabilities_text: None,
         config_path: None,
         mod_dir: None,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
         notice,
     };
 
@@ -266,14 +270,16 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .manage(update::PendingUpdate::default())
         .invoke_handler(tauri::generate_handler![
             get_app_state,
             save_config,
             deploy_mod,
             uninstall_mod,
             launch_game,
-            open_path
+            open_path,
+            update::check_for_updates,
+            update::install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running Remote Play Enhanced");

@@ -1,0 +1,259 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { href } from '../lib/paths.js';
+
+const repo = 'https://github.com/L1lith/Cult-of-the-Lamb-Remote-Play-Enhanced';
+---
+
+<BaseLayout
+  title="Guide — Remote Play Enhanced"
+  description="Setup, features, in-game settings, updates and diagnostics for Remote Play Enhanced."
+>
+  <div class="page">
+    <header class="page-head">
+      <p class="eyebrow">Guide</p>
+      <h1>Setup and usage</h1>
+      <p class="lead">
+        Remote Play Enhanced is a standalone co-op mod and desktop companion for
+        Cult of the Lamb. This page covers installation, co-op features, the in-game
+        settings, app updates and diagnostic files.
+      </p>
+    </header>
+
+    <section class="section" style="margin-top: 0;">
+      <h2>Requirements</h2>
+      <div class="cards two">
+        <article class="card">
+          <h3>Game</h3>
+          <ul>
+            <li>Windows x64 Steam build of Cult of the Lamb</li>
+            <li>Verified against Unity 2022.3.62f2</li>
+            <li>Steam Remote Play Together is optional and needs no extra setup</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>App</h3>
+          <ul>
+            <li>Windows, macOS or Linux desktop release</li>
+            <li>No BepInEx installation</li>
+            <li>Internet access only for update checks and installer downloads</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Install</h2>
+      <div class="cards two">
+        <article class="card">
+          <h3>Desktop app</h3>
+          <ul>
+            <li>Open the app; it detects the game from the Steam library folders or a manual path.</li>
+            <li>Choose <strong>Install / repair standalone mod</strong>.</li>
+            <li>Launch the game through Steam or with the app button.</li>
+            <li>Use <strong>Uninstall mod</strong> to remove the mod and the loader this app installed.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Manual extraction</h3>
+          <ul>
+            <li>Download <code>RemotePlayEnhanced.zip</code> from the latest release.</li>
+            <li>Extract it into the folder containing <code>Cult Of The Lamb.exe</code>.</li>
+            <li>Rename an existing <code>winhttp.dll</code> and <code>doorstop_config.ini</code> before using this loader if another Doorstop loader is present.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Co-op features</h2>
+      <div class="cards three">
+        <article class="card">
+          <h3>Players and split screen</h3>
+          <p>
+            The host is player one. Add the first guest from the pause menu; extra
+            connected gamepads fill slots three and four. The view splits into two,
+            three or four panes as the group spreads out and merges when they regroup.
+            Boss areas and scripted cutscenes use one screen.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Per-player UI and input</h3>
+          <p>
+            Build, cooking, upgrade tree, follower wheel, shops and confirmations open
+            in the initiating player's pane and freeze only that player. The cooking
+            timing minigame accepts only the initiating player's button. Pause,
+            settings, main menu, credits and errors remain global.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Interactions and dialogue</h3>
+          <p>
+            Ordinary conversations hold only their owner, and the owner can walk away
+            to end them. The other player keeps moving. Interaction range and screen
+            checks use each player's own pane, including hold-style interactions.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Divine Inspiration</h3>
+          <p>
+            When the shrine holds souls, the primary action collects them and the
+            secondary action opens the upgrade tree. Clicking a locked upgrade with
+            enough ability points unlocks its missing prerequisite chain together.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Bulk tithes and land</h3>
+          <p>
+            The configured tithe key collects from every follower in radius without
+            needing the Extort Tithes doctrine. Land purchases hold only the buyer
+            during the reveal and keep the view on one camera.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Optional cheats</h3>
+          <p>
+            <strong>Everything is free</strong> removes building, upgrade, ability,
+            ritual and shop costs and opens the full upgrade tree.
+            <strong>Instant build and harvest</strong> finishes actions immediately.
+            Both are stored per save slot.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>In-game settings</h2>
+      <p class="section-intro">
+        Pause the game with Escape and open <strong>MOD SETTINGS</strong>. Every row
+        is written to <code>RemotePlayEnhanced/config.cfg</code> immediately. The
+        desktop app shows install state and the capability report, not a settings
+        screen.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Section</th><th>Key</th><th>Default</th><th>Effect</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Features</td><td><code>AutoHotJoin</code></td><td><code>true</code></td><td>Fill free slots when extra gamepads connect</td></tr>
+            <tr><td>Features</td><td><code>DynamicSplitScreen</code></td><td><code>true</code></td><td>Split and merge by player spread</td></tr>
+            <tr><td>Features</td><td><code>DialogueNoFreeze</code></td><td><code>true</code></td><td>Let other players move during ordinary conversations</td></tr>
+            <tr><td>Features</td><td><code>BulkTithes</code></td><td><code>true</code></td><td>Collect from every follower in range</td></tr>
+            <tr><td>Features</td><td><code>CoopLandPurchase</code></td><td><code>true</code></td><td>Keep land purchases from freezing non-buyers</td></tr>
+            <tr><td>Features</td><td><code>InGameSettings</code></td><td><code>true</code></td><td>Show MOD SETTINGS in the pause menu</td></tr>
+            <tr><td>Features</td><td><code>FreeEverything</code></td><td><code>false</code></td><td>Free costs and full upgrade tree</td></tr>
+            <tr><td>Features</td><td><code>FastActions</code></td><td><code>false</code></td><td>Instant building and harvesting</td></tr>
+            <tr><td>Camera</td><td><code>MergeDistance</code></td><td><code>8</code></td><td>World spread below which split view merges</td></tr>
+            <tr><td>Camera</td><td><code>SplitDistance</code></td><td><code>10</code></td><td>World spread above which split view activates</td></tr>
+            <tr><td>Camera</td><td><code>TransitionMs</code></td><td><code>250</code></td><td>Viewport transition time</td></tr>
+            <tr><td>Camera</td><td><code>StateDwellMs</code></td><td><code>500</code></td><td>Minimum time between layout changes</td></tr>
+            <tr><td>Camera</td><td><code>Padding</code></td><td><code>1.5</code></td><td>World units kept around each cluster</td></tr>
+            <tr><td>Camera</td><td><code>MaxSplitSize</code></td><td><code>16</code></td><td>Largest orthographic half-height per viewport</td></tr>
+            <tr><td>Dialogue</td><td><code>ExitRadius</code></td><td><code>6</code></td><td>Walk-away distance that ends a conversation</td></tr>
+            <tr><td>Tithes</td><td><code>Radius</code></td><td><code>8</code></td><td>Bulk-tithe collection radius</td></tr>
+            <tr><td>Tithes</td><td><code>Key</code></td><td><code>T</code></td><td>Bulk-tithe shortcut</td></tr>
+            <tr><td>Tithes</td><td><code>Cooldown</code></td><td><code>2</code></td><td>Seconds between bulk collections</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>App updates</h2>
+      <div class="cards two">
+        <article class="card">
+          <h3>Automatic checks and one-click install</h3>
+          <p>
+            Release builds check GitHub Releases a few seconds after launch. When a
+            newer signed release exists, an update notice shows the version and
+            release notes with an <strong>Install update</strong> button. Installing
+            downloads, verifies the signature and restarts the app.
+          </p>
+          <p>
+            The <strong>App updates</strong> card on the main screen also checks on
+            demand and shows download progress or any check error. Development builds
+            do not replace themselves.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Release channels</h3>
+          <p>
+            App releases are built from the <code>release</code> branch or the manual
+            release workflow. Draft releases are reviewed before publishing; installing
+            an update always follows the latest published release.
+          </p>
+          <p>
+            Older builds and standalone mod zips remain available on the
+            <a href={`${repo}/releases`} rel="noopener">GitHub releases page</a>.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Diagnostics</h2>
+      <p class="section-intro">
+        The mod writes these files inside <code>RemotePlayEnhanced/</code> beside the
+        DLLs. The app reads <code>capabilities.json</code> to show each feature as
+        active, degraded or unavailable.
+      </p>
+      <div class="cards two">
+        <article class="card">
+          <h3>Logs and reports</h3>
+          <ul>
+            <li><code>RemotePlayEnhanced.log</code> — mod log with the build id on the startup line</li>
+            <li><code>capabilities.json</code> — per-feature status and detected Unity build</li>
+            <li><code>config.cfg</code> — shared settings file</li>
+            <li><code>cheats.cfg</code> — per-save-slot cheat toggles</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Common checks</h3>
+          <ul>
+            <li>If another loader owns <code>winhttp.dll</code>, use Back up and replace in the app.</li>
+            <li>If a feature is unavailable, check the capability report and game build row.</li>
+            <li>If COTLMP is present, the mod disables co-op patches to avoid conflicts.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Build from source</h2>
+      <div class="cards two">
+        <article class="card">
+          <h3>Mod and app</h3>
+          <pre><code>dotnet build mod/RemotePlayEnhanced.csproj -c Release
+dotnet build mod/bootstrap/RemotePlayEnhanced.Bootstrap.csproj -c Release
+
+cd app
+npm install
+npm test
+cargo test --manifest-path src-tauri/core/Cargo.toml
+npm run tauri dev</code></pre>
+        </article>
+        <article class="card">
+          <h3>Documentation</h3>
+          <ul>
+            <li><a href={repo} rel="noopener">Repository and latest README</a></li>
+            <li><a href={`${repo}/blob/master/docs/DESIGN.md`} rel="noopener">Architecture and design notes</a></li>
+            <li><a href={`${repo}/releases`} rel="noopener">Releases</a></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="cta">
+        <div>
+          <h2>Ready to play?</h2>
+          <p>Download the latest release for your platform.</p>
+        </div>
+        <div class="actions" style="margin-top: 0;">
+          <a class="button primary" href={href('download/')}>Download</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</BaseLayout>

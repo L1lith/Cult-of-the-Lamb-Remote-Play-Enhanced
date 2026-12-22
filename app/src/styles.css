@@ -302,6 +302,58 @@ input[type="number"]:focus {
   white-space: pre-wrap;
 }
 
+.update-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 20;
+  display: grid;
+  gap: 14px;
+  width: min(460px, calc(100vw - 32px));
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(231, 180, 90, 0.45);
+  background: rgba(36, 28, 49, 0.96);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(16px);
+}
+
+.update-toast-body strong {
+  display: block;
+  font-size: 0.96rem;
+}
+
+.update-toast-body p {
+  margin: 6px 0 0;
+  max-height: 8em;
+  overflow: auto;
+  color: var(--muted);
+  font-size: 0.83rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.update-toast-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.update-progress {
+  display: block;
+  margin-top: 8px;
+  color: var(--gold);
+  font-size: 0.78rem;
+}
+
+.update-error {
+  display: block;
+  margin-top: 8px;
+  color: #e7b9b9;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
 .player-choices {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

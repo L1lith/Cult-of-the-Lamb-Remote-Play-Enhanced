@@ -1,0 +1,285 @@
+# Cross-platform release builds and the updater manifest the desktop app polls.
+#
+# Adapted from the Deepsand release workflow. The release is created once as a
+# draft, every platform uploads into that same release, and signed updater
+# artifacts plus latest.json become public only when the draft is published.
+#
+# Triggered by a push to the `release` branch or manually from the Actions tab.
+# The app version lives in app/package.json, app/src-tauri/tauri.conf.json and
+# app/src-tauri/Cargo.toml; all three must agree.
+
+name: release
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: true
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - release
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-22.04
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+      tag: ${{ steps.create.outputs.tag }}
+      body: ${{ steps.create.outputs.body }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check app version fields agree
+        shell: bash
+        run: |
+          set -euo pipefail
+          tauri_version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          package_version=$(node -p "require('./app/package.json').version")
+          cargo_version=$(grep -m1 '^version = ' app/src-tauri/Cargo.toml | cut -d'"' -f2)
+          echo "tauri.conf.json=$tauri_version package.json=$package_version Cargo.toml=$cargo_version"
+          if [ "$tauri_version" != "$package_version" ] || [ "$tauri_version" != "$cargo_version" ]; then
+            echo "::error::app version fields disagree. Bump all three to the same value and push again."
+            exit 1
+          fi
+
+      - name: Create the release if it does not exist yet
+        id: create
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const version = JSON.parse(fs.readFileSync("app/package.json", "utf8")).version;
+            const tag = `app-v${version}`;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            core.setOutput("tag", tag);
+            try {
+              const existing = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+              core.info(`reusing existing release ${existing.data.id}`);
+              core.setOutput("id", String(existing.data.id));
+              core.setOutput("body", existing.data.body ?? "");
+              return existing.data.id;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+
+            const standard = "Downloads for Windows, macOS and Linux, plus the standalone mod zip for manual installs. The desktop app updates itself from this release; see App updates.";
+            const notesPath = `docs/release-notes/v${version}.md`;
+            let name = `Remote Play Enhanced v${version}`;
+            let body = standard;
+            if (fs.existsSync(notesPath)) {
+              const raw = fs.readFileSync(notesPath, "utf8").trim();
+              const lines = raw.split("\n");
+              let notes = raw;
+              if (lines[0].startsWith("# ")) {
+                name = `Remote Play Enhanced v${version} - ${lines[0].slice(2).trim()}`;
+                notes = lines.slice(1).join("\n").trim();
+              }
+              body = `${notes}\n\n${standard}`;
+              core.info(`release notes taken from ${notesPath}`);
+            } else {
+              core.info(`no ${notesPath}; using the default release description`);
+            }
+
+            const created = await github.rest.repos.createRelease({
+              owner,
+              repo,
+              tag_name: tag,
+              name,
+              body,
+              draft: true,
+              prerelease: false,
+              target_commitish: context.sha,
+            });
+            core.info(`created draft release ${created.data.id}`);
+            core.setOutput("id", String(created.data.id));
+            core.setOutput("body", body);
+            return created.data.id;
+
+  build-mod:
+    needs: create-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore mod
+        run: dotnet restore mod/RemotePlayEnhanced.csproj
+
+      - name: Restore bootstrap
+        run: dotnet restore mod/bootstrap/RemotePlayEnhanced.Bootstrap.csproj
+
+      - name: Build mod
+        run: dotnet build mod/RemotePlayEnhanced.csproj -c Release --no-restore
+
+      - name: Build bootstrap
+        run: dotnet build mod/bootstrap/RemotePlayEnhanced.Bootstrap.csproj -c Release --no-restore
+
+      - name: Assemble standalone bundle
+        run: |
+          mkdir -p dist/bundle/RemotePlayEnhanced
+          cp loader/winhttp.dll loader/doorstop_config.ini loader/.doorstop_version dist/bundle/
+          cp mod/bin/Release/RemotePlayEnhanced.dll \
+             mod/bin/Release/0Harmony.dll \
+             dist/bundle/RemotePlayEnhanced/
+          cp mod/bootstrap/bin/Release/Bootstrap.dll \
+             dist/bundle/RemotePlayEnhanced/
+          cp mod/README.md dist/bundle/RemotePlayEnhanced/README.md
+          cp loader/LICENSE-Doorstop.txt dist/bundle/RemotePlayEnhanced/LICENSE-Doorstop.txt
+          cp loader/LICENSE-Harmony.txt dist/bundle/RemotePlayEnhanced/LICENSE-Harmony.txt
+          cd dist/bundle
+          zip -r ../RemotePlayEnhanced.zip .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RemotePlayEnhanced-bundle
+          path: dist/bundle
+          if-no-files-found: error
+          include-hidden-files: true
+
+      - name: Upload standalone mod zip to release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.id }}
+        with:
+          script: |
+            const fs = require("fs");
+            const path = "dist/RemotePlayEnhanced.zip";
+            const data = fs.readFileSync(path);
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const release_id = Number(process.env.RELEASE_ID);
+            const release = await github.rest.repos.getRelease({ owner, repo, release_id });
+            const existing = release.data.assets.find((asset) => asset.name === "RemotePlayEnhanced.zip");
+            if (existing) {
+              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: existing.id });
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner,
+              repo,
+              release_id,
+              name: "RemotePlayEnhanced.zip",
+              data,
+              headers: {
+                "content-type": "application/zip",
+                "content-length": data.length,
+              },
+            });
+
+  publish-tauri:
+    needs: [create-release, build-mod]
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: ubuntu-22.04-arm
+            args: ""
+          - platform: windows-latest
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check app version fields agree
+        shell: bash
+        run: |
+          set -euo pipefail
+          tauri_version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          package_version=$(node -p "require('./app/package.json').version")
+          cargo_version=$(grep -m1 '^version = ' app/src-tauri/Cargo.toml | cut -d'"' -f2)
+          echo "tauri.conf.json=$tauri_version package.json=$package_version Cargo.toml=$cargo_version"
+          if [ "$tauri_version" != "$package_version" ] || [ "$tauri_version" != "$cargo_version" ]; then
+            echo "::error::app version fields disagree. Bump all three to the same value and push again."
+            exit 1
+          fi
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04' || matrix.platform == 'ubuntu-22.04-arm'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "app/src-tauri -> target"
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Download standalone bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: RemotePlayEnhanced-bundle
+          path: app/src-tauri/resources/bundle
+
+      - name: Test frontend logic
+        working-directory: app
+        run: npm test
+
+      - name: Test Rust core
+        run: cargo test --manifest-path app/src-tauri/core/Cargo.toml
+
+      - name: Check updater signing key is present
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "${KEY:-}" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set for this repository. Add the private key under Settings, Secrets and variables, Actions. The key file must not be committed."
+            exit 1
+          fi
+
+      - name: Build and upload installers
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: "-"
+        with:
+          projectPath: app
+          releaseId: ${{ needs.create-release.outputs.id }}
+          releaseBody: ${{ needs.create-release.outputs.body }}
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

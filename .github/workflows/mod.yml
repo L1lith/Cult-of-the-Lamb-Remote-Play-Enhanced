@@ -2,7 +2,7 @@ name: build-mod
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
     tags:
       - "mod-v*"
   pull_request:

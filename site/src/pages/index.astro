@@ -1,0 +1,178 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { href } from '../lib/paths.js';
+
+const repo = 'https://github.com/L1lith/Cult-of-the-Lamb-Remote-Play-Enhanced';
+---
+
+<BaseLayout
+  title="Remote Play Enhanced"
+  description="Four-player co-op, dynamic split screen and local UI for Cult of the Lamb, with a companion app for install, updates and diagnostics."
+>
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Cult of the Lamb · Local co-op up to 4</p>
+      <h1>Remote Play Enhanced</h1>
+      <p class="lead">
+        A standalone co-op mod that raises local play to four players with dynamic
+        split screen, per-player menus and dialogues, and a desktop app that
+        installs, repairs and updates everything.
+      </p>
+      <div class="actions">
+        <a class="button primary" href={href('download/')}>Download</a>
+        <a class="button" href={href('guide/')}>Read the guide</a>
+        <a class="button" href={repo} rel="noopener">View on GitHub</a>
+      </div>
+    </div>
+
+    <aside class="hero-panel" aria-label="At a glance">
+      <img src={href('icon.png')} alt="" width="88" height="88" />
+      <h2>What it includes</h2>
+      <div class="fact-list">
+        <div class="fact"><span>Players</span><span>Up to 4 local</span></div>
+        <div class="fact"><span>Views</span><span>Dynamic 1–4 panes</span></div>
+        <div class="fact"><span>Remote Play</span><span>Supported</span></div>
+        <div class="fact"><span>Loader</span><span>Standalone Doorstop</span></div>
+        <div class="fact"><span>Game build</span><span>Windows x64, Unity 2022.3</span></div>
+      </div>
+    </aside>
+  </section>
+
+  <div class="page">
+    <section class="section" style="margin-top: 0;">
+      <h2>Features</h2>
+      <p class="section-intro">
+        Built for ordinary couch co-op and Steam Remote Play Together. Remote Play
+        streams the host's screen and sends each remote player's input back as a
+        local gamepad, so no network layer or server is involved.
+      </p>
+      <div class="cards">
+        <article class="card">
+          <h3>Up to four players</h3>
+          <p>
+            The first guest joins from the pause menu and additional controllers
+            hot-join automatically when connected. Disconnected guests leave without
+            interrupting the others.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Dynamic split screen</h3>
+          <p>
+            Splits into two, three or four panes as players spread apart and merges
+            when they regroup. Layout changes use hysteresis and smooth viewport
+            transitions.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Per-player UI</h3>
+          <p>
+            Menus, dialogues, the Divine Inspiration tree, the cooking timing
+            minigame and follower interactions stay inside the initiating player's
+            pane and accept only that player's input.
+          </p>
+        </article>
+        <article class="card">
+          <h3>No dialogue freeze</h3>
+          <p>
+            Ordinary conversations hold only the player who started them. The other
+            player keeps moving, and a conversation ends when its owner walks away.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Full interaction access</h3>
+          <p>
+            Guests can see and interact with objects in their own pane regardless of
+            where the host is. Divine Inspiration soul collection, upgrade chain
+            unlocks and co-op land purchases stay player-scoped.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Bulk tithes and pause</h3>
+          <p>
+            One key collects from every follower in range without requiring the
+            Extort Tithes doctrine. The escape menu freezes game time and both
+            players cleanly.
+          </p>
+        </article>
+        <article class="card">
+          <h3>In-game settings</h3>
+          <p>
+            Every feature toggle and tuning value lives in the pause menu under
+            <strong>MOD SETTINGS</strong> and is written to <code>config.cfg</code>
+            immediately.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Optional cheats</h3>
+          <p>
+            Free everything and instant building and harvesting are stored per save
+            slot in <code>cheats.cfg</code>, so one save never changes another.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Signed one-click updates</h3>
+          <p>
+            The desktop app checks GitHub Releases shortly after launch, shows a
+            notice when a newer signed build exists, and installs and restarts in
+            one click.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>How it works</h2>
+      <div class="steps">
+        <article class="step">
+          <h3>Install the app</h3>
+          <p>
+            Download the desktop app, let it locate Cult of the Lamb through the
+            Steam libraries, and choose Install / repair.
+          </p>
+        </article>
+        <article class="step">
+          <h3>Load the mod</h3>
+          <p>
+            The bundled Doorstop 4.5 proxy and bootstrap load the mod directly into
+            the game folder. BepInEx is not required.
+          </p>
+        </article>
+        <article class="step">
+          <h3>Add players</h3>
+          <p>
+            Start the game, add the first guest from the pause menu, then connect or
+            join extra gamepads to fill the remaining two slots.
+          </p>
+        </article>
+        <article class="step">
+          <h3>Play and update</h3>
+          <p>
+            Adjust controls and features in MOD SETTINGS. The app reports feature
+            status from the game and offers signed updates.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="callout">
+        <strong>Compatibility:</strong> designed for the Windows x64 Steam build
+        (Unity 2022.3.62f2). BepInEx and Thunderstore plugins are not loaded, and
+        COTLMP is disabled when present.
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="cta">
+        <div>
+          <h2>Get Remote Play Enhanced</h2>
+          <p>Download the desktop app or the standalone mod zip from the latest release.</p>
+        </div>
+        <div class="actions" style="margin-top: 0;">
+          <a class="button primary" href={href('download/')}>Download</a>
+          <a class="button" href={href('guide/')}>Setup guide</a>
+        </div>
+      </div>
+    </section>
+  </div>
+</BaseLayout>

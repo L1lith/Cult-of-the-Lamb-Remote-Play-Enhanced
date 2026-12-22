@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 
 import {
   capabilityCounts,
@@ -9,7 +9,9 @@ import {
   checkForUpdates,
   deployMod,
   getAppState,
+  installUpdate,
   launchGame,
+  onUpdateProgress,
   openPath,
   uninstallMod,
 } from './../lib/bridge.js';
@@ -26,17 +28,46 @@ function StatusBadge(props) {
   return <span class={`badge ${props.state}`}>{STATE_LABELS[props.state] ?? props.state}</span>;
 }
 
+function formatBytes(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
 export default function App() {
   const [appState, setAppState] = createSignal(null);
   const [capabilities, setCapabilities] = createSignal(null);
   const [status, setStatus] = createSignal({ kind: 'idle', message: '' });
   const [busy, setBusy] = createSignal(false);
   const [overrideDir, setOverrideDir] = createSignal('');
-  const [updateInfo, setUpdateInfo] = createSignal(null);
+  const [updateCheck, setUpdateCheck] = createSignal(null);
+  const [updateBusy, setUpdateBusy] = createSignal(false);
+  const [installing, setInstalling] = createSignal(false);
+  const [updateProgress, setUpdateProgress] = createSignal(null);
+  const [updateNoticeDismissed, setUpdateNoticeDismissed] = createSignal(false);
+  const [installError, setInstallError] = createSignal('');
   const [loaderConflict, setLoaderConflict] = createSignal(false);
   const [uninstallConfirm, setUninstallConfirm] = createSignal(false);
 
   const counts = createMemo(() => capabilityCounts(capabilities()));
+  const availableUpdate = createMemo(() => updateCheck()?.update ?? null);
+  const updateProgressText = createMemo(() => {
+    const progress = updateProgress();
+    if (!progress) return '';
+    if (progress.phase === 'installing') return 'Installing update…';
+    if (progress.phase === 'downloading') {
+      return progress.total
+        ? `Downloading ${formatBytes(progress.downloaded)} of ${formatBytes(progress.total)}…`
+        : `Downloading ${formatBytes(progress.downloaded)}…`;
+    }
+    return '';
+  });
 
   const applyState = (state) => {
     setAppState(state);
@@ -66,6 +97,43 @@ export default function App() {
     const storedOverride = localStorage.getItem(OVERRIDE_KEY);
     if (storedOverride) setOverrideDir(storedOverride);
     refresh();
+
+    let disposed = false;
+    let unlisten = null;
+    onUpdateProgress((payload) => setUpdateProgress(payload))
+      .then((off) => {
+        if (disposed) off();
+        else unlisten = off;
+      })
+      .catch(() => undefined);
+
+    // One quiet check after launch. Only a positive answer opens the update
+    // notice; network errors stay in the App updates card.
+    const timer = window.setTimeout(() => {
+      void checkForUpdates()
+        .then((result) => {
+          if (!disposed) setUpdateCheck(result);
+        })
+        .catch((error) => {
+          if (!disposed) {
+            setUpdateCheck({
+              currentVersion: appState()?.appVersion ?? '',
+              update: null,
+              error: String(error),
+            });
+          }
+        });
+    }, 4000);
+
+    onCleanup(() => {
+      disposed = true;
+      window.clearTimeout(timer);
+      try {
+        unlisten?.();
+      } catch {
+        /* the window may already be gone */
+      }
+    });
   });
 
   const useOverride = () => {
@@ -145,35 +213,35 @@ export default function App() {
   };
 
   const updates = async () => {
-    setBusy(true);
+    setUpdateBusy(true);
+    setInstallError('');
     try {
-      const update = await checkForUpdates();
-      setUpdateInfo(update);
-      setStatus({
-        kind: update.available ? 'ok' : 'idle',
-        message: update.available
-          ? `Version ${update.version} is available.`
-          : (update.reason ?? 'You are up to date.'),
-      });
+      const result = await checkForUpdates();
+      setUpdateCheck(result);
+      if (result.update) setUpdateNoticeDismissed(false);
     } catch (error) {
-      setStatus({ kind: 'error', message: String(error) });
+      setUpdateCheck({
+        currentVersion: appState()?.appVersion ?? '',
+        update: null,
+        error: String(error),
+      });
     } finally {
-      setBusy(false);
+      setUpdateBusy(false);
     }
   };
 
-  const installUpdate = async () => {
-    const update = updateInfo();
-    if (!update?.install) return;
-
-    setBusy(true);
-    setStatus({ kind: 'ok', message: 'Downloading update…' });
+  const installNow = async () => {
+    if (installing()) return;
+    setInstalling(true);
+    setInstallError('');
+    setUpdateProgress(null);
     try {
-      await update.install();
+      // Success restarts the app and never resolves.
+      await installUpdate();
     } catch (error) {
-      setStatus({ kind: 'error', message: String(error) });
-    } finally {
-      setBusy(false);
+      setInstalling(false);
+      setUpdateProgress(null);
+      setInstallError(String(error));
     }
   };
 
@@ -188,6 +256,9 @@ export default function App() {
           </p>
         </div>
         <div class="header-side">
+          <Show when={appState()?.appVersion}>
+            <span class="version-pill">app {appState().appVersion}</span>
+          </Show>
           <Show when={appState()?.modVersion}>
             <span class="version-pill">mod {appState().modVersion}</span>
           </Show>
@@ -199,6 +270,33 @@ export default function App() {
 
       <Show when={status().message}>
         <div class={`status-line ${status().kind}`}>{status().message}</div>
+      </Show>
+
+      <Show when={availableUpdate() && !updateNoticeDismissed()}>
+        <div class="update-toast" role="status" aria-live="polite">
+          <div class="update-toast-body">
+            <strong>Version {availableUpdate().version} is available</strong>
+            <p>{availableUpdate().notes || 'A new version of Remote Play Enhanced is ready to install.'}</p>
+            <Show when={updateProgressText()}>
+              <span class="update-progress">{updateProgressText()}</span>
+            </Show>
+            <Show when={installError()}>
+              <span class="update-error">{installError()}</span>
+            </Show>
+          </div>
+          <div class="update-toast-actions">
+            <button
+              class="button ghost"
+              onClick={() => setUpdateNoticeDismissed(true)}
+              disabled={installing()}
+            >
+              Later
+            </button>
+            <button class="button primary" onClick={installNow} disabled={installing()}>
+              {installing() ? 'Installing…' : 'Install update'}
+            </button>
+          </div>
+        </div>
       </Show>
 
       <main class="grid">
@@ -252,9 +350,6 @@ export default function App() {
               </button>
               <button class="button" onClick={launch} disabled={busy()}>
                 Launch through Steam
-              </button>
-              <button class="button ghost" onClick={updates} disabled={busy()}>
-                Check for app updates
               </button>
               <Show when={appState()?.loaderInstalled || appState()?.modInstalled}>
                 <button
@@ -315,16 +410,66 @@ export default function App() {
               </div>
             </Show>
           </Show>
+        </section>
 
-          <Show when={updateInfo()?.available}>
+        <section class="card">
+          <div class="card-head">
+            <h2>App updates</h2>
+            <button
+              class="button ghost"
+              onClick={updates}
+              disabled={updateBusy() || installing()}
+            >
+              {updateBusy() ? 'Checking…' : 'Check for updates'}
+            </button>
+          </div>
+
+          <div class="facts">
+            <div class="fact">
+              <span class="fact-label">Version</span>
+              <code>{updateCheck()?.currentVersion ?? appState()?.appVersion ?? 'unknown'}</code>
+            </div>
+            <div class="fact">
+              <span class="fact-label">Status</span>
+              <Show when={updateCheck()} fallback={<span class="badge">Not checked</span>}>
+                <Show
+                  when={availableUpdate()}
+                  fallback={
+                    <Show when={updateCheck().error} fallback={<span class="badge active">Up to date</span>}>
+                      <span class="badge unavailable">Check failed</span>
+                    </Show>
+                  }
+                >
+                  <span class="badge degraded">{availableUpdate().version} available</span>
+                </Show>
+              </Show>
+            </div>
+          </div>
+
+          <Show when={updateCheck()?.error}>
+            <p class="field-help update-error">{updateCheck().error}</p>
+          </Show>
+
+          <Show when={availableUpdate()}>
             <div class="update-box">
-              <strong>App update {updateInfo().version}</strong>
-              <p>{updateInfo().body || 'A new version is available.'}</p>
-              <button class="button primary" onClick={installUpdate} disabled={busy()}>
-                Install and restart
+              <strong>Version {availableUpdate().version}</strong>
+              <p>{availableUpdate().notes || 'A new version is available.'}</p>
+              <Show when={updateProgressText()}>
+                <p class="field-help">{updateProgressText()}</p>
+              </Show>
+              <Show when={installError()}>
+                <p class="field-help update-error">{installError()}</p>
+              </Show>
+              <button class="button primary" onClick={installNow} disabled={installing()}>
+                {installing() ? 'Installing…' : 'Install and restart'}
               </button>
             </div>
           </Show>
+
+          <p class="field-help">
+            Release builds check GitHub Releases at startup and install signed
+            updates in one click. Installing restarts the app.
+          </p>
         </section>
 
         <section class="card">
