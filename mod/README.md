@@ -84,8 +84,10 @@ additional untagged cameras are created from its settings. While split, the
 game's `CameraFollowTarget` is disabled and all cameras are driven from the
 mod's `LateUpdate`. On merge, the original rect is restored and `ForceSnapTo`
 hands the current position back before the follower is re-enabled.
-Conversations (`IN_CONVERSATION`), menus (`GameManager.InMenu`) and having
-fewer than two active players all force the merged view.
+Scripted conversations (`IN_CONVERSATION` with letterbox/zoom), global menus
+(`GameManager.InMenu`) and having fewer than two active players force the
+merged view. Ordinary local conversations and the follower command wheel keep
+the split alive; their canvas is rendered through the owning player's camera.
 
 The split-screen decision logic (`SplitScreenMath.cs`) is pure and unit-tested;
 the Unity layer only converts positions and applies the plan.
@@ -117,17 +119,33 @@ It deliberately leaves `MainMenuController` alone. That controller owns the
 normal "Press Any Button to Start" gate; stopping its coroutine left the menu
 visible but unable to advance.
 
-### Local follower interaction
+### Local player UI
 
-Follower conversations use `MMConversation.Play` and `ConversationManager`.
-`MMConversation.Play` sets `ControlCamera`, and the conversation path calls
-`CameraSetConversationMode(true)`, shows the letterbox and lets the split
-director merge. The follower command wheel and summary are also covered.
+Follower interactions, the follower command wheel, the follower summary and
+`MMConversation` are owned by the player who started them, not always the host.
+The mod resolves that owner from the interaction/navigator state rather than
+`PlayerFarming.Instance`.
 
-In co-op the mod restores time and the camera offset, keeps split screen alive,
-and repositions the conversation wheel, interaction wheel and summary above the
-interacting player. They are clamped to that player's split-screen viewport when
-split screen is active. Original positions and scales are restored on close.
+- **Per-player screen:** a root `Canvas` that belongs to the UI prefab switches
+  to `ScreenSpaceCamera` with the owner's split camera and moves to layer 3;
+  every other split camera excludes layer 3. While merged, its original mode
+  and layers are restored. The `CanvasScaler` match is temporarily set to
+  contain the UI in the pane (width-limited for vertical splits, height-limited
+  for horizontal splits), so dialogue and menu panels stay centred and fully
+  visible in either layout.
+- **Per-player input:** `UINavigatorNew.AllowInputOnlyFromPlayer` is pinned to
+  the owner while a local UI is open. The setter is guarded so other players,
+  disconnect handlers and stale writes cannot steal or clear it; a per-frame
+  repair also fixes direct field writes. Other players can still move and
+  interact, but a second player's interaction cannot steal the open UI.
+- **No freeze:** only the owner is put into the inactive state while their UI
+  is open. The conversation camera offset, conversation mode, letterbox and
+  time-scale zeroing are suppressed, and the owner is restored when the UI
+  closes. Scripted conversations (letterbox/zoom lines) and global menus keep
+  their vanilla full-screen behaviour.
+- **Placement fallback:** legacy panels that share a canvas are centred and
+  fitted into the owner's viewport, and the `SpeechBubble` tracks the speaker
+  clamped to that viewport. Original transforms are restored on close.
 
 ### Dialogue no-freeze
 
@@ -197,27 +215,48 @@ either convention changes, the feature reports `unavailable` and does nothing.
 ### In-game mod settings
 
 The pause menu gains a `MOD SETTINGS` entry directly below the vanilla Settings
-button. It opens a page with four tabs — Co-op, Camera, Dialogue, Tithes — built
-from the pause menu's own cloned buttons, so it uses the game's font, spacing and
-selectables. It is the only settings screen: the installer app no longer edits
-the config.
+button. It opens a page inside that same pause-menu button column: the vanilla
+buttons are hidden while the page is open and clones of the Settings button are
+added as rows, so position, font, colours, layout group, CanvasGroup fading and
+controller navigation match the rest of the menu.
+
+Rows use native `MMButton` behaviour (onClick, confirm sound and vibration), and
+leave `playerFarming` unset so `UINavigatorNew` reads input from whichever player
+opened the pause menu. Mouse and controller both work.
+
+### Local menus, interactions and the upgrade tree
+
+- Player-opened menus — Divine Inspiration upgrade tree, cooking/kitchen,
+  indoctrination, confirmations, shops and follower menus — stay in the opening
+  player's split pane and take input from that player. Only system screens
+  (pause, settings, mod settings, main menu, credits, errors) cover the whole
+  screen and merge split view.
+- Guests can interact with world objects regardless of how far the host is:
+  the screen-view check uses the guest's own pane camera, the co-op distance
+  penalty is removed, and hold-style interactions read the initiating player's
+  input instead of falling back to Player 1.
+- On Divine Inspiration, with **Everything is free** on and souls waiting, hold
+  primary to collect the souls; the secondary action opens the upgrade screen.
+  Legacy saves that had 999 ability points injected by an older build are reset
+  once at startup.
+- In the upgrade tree, clicking a locked upgrade with enough ability points
+  unlocks the missing prerequisite chain (including central branch nodes)
+  immediately. With **Everything is free** on, every node is visible and
+  selectable, and unlocking one automatically unlocks its prerequisites for
+  free. Central Temple upgrades run one cutscene at a time.
 
 - Co-op: auto hot-join, dynamic split screen, dialogue no-freeze, bulk tithes,
-  co-op land purchases, and `RESET ALL TO DEFAULTS`.
+  co-op land purchases, and `Reset all to defaults`.
 - Camera: merge and split distance, transition, layout dwell, padding, max split
   size.
 - Dialogue: walk-away exit radius.
 - Tithes: radius, cooldown, collect key.
-- Cheats: **Everything is free**. While it is on, buildings, upgrades, crown
-  abilities, rituals, shop stock and meal menus cost nothing, and resources are
-  never deducted for anything -- food, fuel and quest deposits included. It is
-  off by default.
+- Cheats: **Everything is free** and **Instant build and harvest**.
 
-Confirm on the tab row cycles to the next tab; every other row toggles a feature
-or steps a value through presets that wrap, and each change is written to
-`config.cfg` immediately.
-
-Cancel closes the page rather than the pause menu. The feature is off when
+The first row (`Category: ...`) cycles through the five pages on confirm or
+click; every other row toggles a feature or steps a value through presets that
+wrap, and each change is written to `config.cfg` immediately. `Back` or cancel
+closes the page rather than the pause menu. The feature is off when
 `[Features] InGameSettings` is false, and it disables itself if the pause menu
 fields it needs are missing.
 
@@ -240,13 +279,14 @@ recompiles.
 
 ### Pause menu
 
-While the escape menu is open nothing in the game moves: `PauseMenuState` pins
-`Time.timeScale` to 0 through the property's setter (so any later writer in the
-same frame also becomes 0), restores the previous value afterwards, skips
-`PlayerFarming.Update`, stops the follower-UI patch from forcing time back to 1,
-and gates the mod's own key and timer actions such as bulk tithes and auto
-hot-join. The check reads the live menu object rather than a flag, so a menu
-closed by any path releases everything.
+While the escape menu is open nothing in the game moves: `PauseMenuState` writes
+`Time.timeScale` to 0 natively each frame, restores the previous value afterwards,
+skips `PlayerFarming.Update`, stops the follower-UI patch from forcing time back
+to 1, and gates the mod's own key and timer actions such as bulk tithes and auto
+hot-join. `Time.timeScale` is an internal call on this build; Harmony prefixes on
+its setter break the native write, so the mod never patches it. The check reads
+the live menu object rather than a flag, so a menu closed by any path releases
+everything.
 
 ### Standalone loader
 
@@ -301,6 +341,8 @@ Written to `RemotePlayEnhanced/config.cfg`, and settable by the Tauri app:
 | Features | `BulkTithes` | collect every follower in range |
 | Features | `CoopLandPurchase` | co-op-safe land unlock (default on) |
 | Features | `InGameSettings` | MOD SETTINGS entry in the pause menu (default on) |
+| Features | `FreeEverything` | free mode: no costs, full upgrade tree (default off) |
+| Features | `FastActions` | instant build and harvest (default off) |
 | Camera | `MergeDistance` / `SplitDistance` | hysteresis thresholds |
 | Camera | `TransitionMs` | viewport blend time (default 250) |
 | Camera | `StateDwellMs` | minimum time between split layouts (default 500) |

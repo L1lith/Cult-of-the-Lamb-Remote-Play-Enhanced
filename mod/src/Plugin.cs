@@ -120,8 +120,11 @@ namespace RemotePlayEnhanced
             FastActionsFeature.Install();
             ModSettingsMenuFeature.Install();
             FollowerInteractionUiFeature.Install();
+            UpgradeTreeFeature.Install();
+            InteractionAccessFeature.Install();
             CameraGuardFeature.Install();
             CullingFeature.Install();
+            SpineLodFeature.Install();
             TelemetryFeature.InstallPatches();
 
             _featuresInstalled = true;
@@ -186,6 +189,7 @@ namespace RemotePlayEnhanced
                 DialogueNoFreezeFeature.Tick(Settings);
                 LandPurchaseFeature.Tick();
                 ModSettingsMenuFeature.Tick();
+                UpgradeTreeFeature.Tick();
 
                 if (!paused
                     && Settings.EnableBulkTithes.Value
@@ -213,9 +217,17 @@ namespace RemotePlayEnhanced
 
             try
             {
-                FollowerInteractionUiFeature.Tick();
+                // A pause menu that closed during Update restores its held
+                // time scale before the viewports and local UI tick this frame.
+                PauseMenuState.Tick();
+                // Drive the viewports first so UI localisation sees this frame's
+                // camera rects, then place player-local UI inside its viewport.
                 SplitScreenFeature.Tick(Settings, Time.deltaTime);
+                FollowerInteractionUiFeature.Tick();
                 CullingFeature.Tick();
+                // Late pass keeps cloned TMP labels from being overwritten by
+                // their own Start/OnEnable localisation before rendering.
+                ModSettingsMenuFeature.Tick();
             }
             catch (Exception e)
             {
@@ -242,6 +254,8 @@ namespace RemotePlayEnhanced
             PauseMenuState.Shutdown();
             FreeEverythingFeature.Shutdown();
             FastActionsFeature.Shutdown();
+            UpgradeTreeFeature.Shutdown();
+            InteractionAccessFeature.Shutdown();
 
             if (Log != null)
                 Log.Shutdown();
@@ -436,6 +450,18 @@ namespace RemotePlayEnhanced
                         ? FeatureStatus.Active
                         : FeatureStatus.Unavailable,
                     FreeEverythingFeature.Reason ?? "free mode unavailable"),
+                new FeatureStatus(
+                    InteractionAccessFeature.Id,
+                    InteractionAccessFeature.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    InteractionAccessFeature.Reason ?? "interaction access unavailable"),
+                new FeatureStatus(
+                    UpgradeTreeFeature.Id,
+                    UpgradeTreeFeature.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    UpgradeTreeFeature.Reason ?? "upgrade tree helpers unavailable"),
                 new FeatureStatus(
                     PauseMenuState.Id,
                     PauseMenuState.Active

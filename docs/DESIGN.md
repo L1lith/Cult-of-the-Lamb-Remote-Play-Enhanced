@@ -212,8 +212,26 @@ default) so the change is not jarring. HUD stays as a single overlay for v1.
   the current position to the follower before it is re-enabled, avoiding a jump.
 - Viewports are composed on top of the original rect, so letterboxed or scripted
   camera rects still work.
-- While `IN_CONVERSATION` is set (cutscenes, scripted dialogue) or
-  `GameManager.InMenu` is true, the director is forced to `MERGED`.
+- Scripted conversations (`IN_CONVERSATION` + letterbox/zoom), global menus
+  (`GameManager.InMenu`) and fewer than two active players force `MERGED`.
+  Ordinary local conversations and the follower command wheel keep the split
+  alive.
+- Player-local UI (follower wheel, summary, follower interaction panel and
+  `MMConversation`) is bound to the owning player's camera: a prefab-owned root
+  `Canvas` switches to `ScreenSpaceCamera` with that camera, moves to layer 3,
+  and every other split camera excludes layer 3. While merged the original
+  canvas mode and layers are restored. Both vertical and horizontal viewport
+  layouts work because the canvas follows the owning camera's rect, and the
+  `CanvasScaler` match mode is switched to contain-fit the pane (match width
+  for vertical splits, match height for horizontal splits) so fixed-size panels
+  stay centred without overflowing.
+- Shared-canvas legacy panels are centred and fitted inside the owner's
+  viewport as a fallback; the speech bubble tracks its speaker in the owner's
+  viewport.
+- Input ownership is locked to the UI owner through
+  `UINavigatorNew.AllowInputOnlyFromPlayer` (guarded setter plus a per-frame
+  repair) so other players' controllers cannot navigate or advance it, and
+  interactions from other players are held until the local UI closes.
 - Split-screen math is pure and unit-tested; Unity glue only converts positions
   and applies the resulting plan.
 
@@ -222,7 +240,7 @@ default) so the change is not jarring. HUD stays as a single overlay for v1.
 | Risk | Mitigation |
 |---|---|
 | `Camera.main` assumptions elsewhere in the game | clones never use the MainCamera tag |
-| HUD (`Screen Space - Overlay`) spans the whole window when split | accepted for v1; per-viewport HUD is a later option |
+| HUD (`Screen Space - Overlay`) spans the whole window when split | accepted for v1; player-local dialogue/menu canvases are already viewport-localised, full per-player HUD cloning is later work |
 | Vanilla health HUD has two heart groups (`health_firstPlayer`, `health_secondPlayer`) | guests 3–4 reuse the second group; per-player HUD cloning is later work |
 | Two–four full scene renders | stylised 2D; measure, expected fine |
 | Cutscene camera takeover | force merge during conversation mode and menus |
@@ -382,21 +400,185 @@ Instead the pause menu grows one entry:
   (a `UnityEngine.UI.Button`) whose label is `TMPro.TMP_Text`. The mod clones
   that GameObject, renames it, inserts it at the next sibling index — directly
   below Settings — clears the clone's click listeners and wires its own.
-- Opening it hides the vanilla button column and draws a page on a nested canvas
-  (override sorting, its own `GraphicRaycaster`) anchored top-left.
-- The page is a **tab strip** of five buttons - Co-op, Camera, Dialogue, Tithes,
-  Cheats - above a list of rows. Left/right walks the strip, down enters the list,
-  up from the first row returns to the current tab. The current tab is shown in
-  brackets, so nothing relies on a label like "TAB CO-OP".
-- Each row is a **copy of the pause menu's own settings button**, so sprite,
-  outline, font and press animation are the game's. `Instantiate` copies no
-  runtime listeners and `Wire` clears the list, so a row can only run its own
-  action. Earlier attempts failed differently: rows instantiated from a template
-  had no usable size, borrowing the real buttons let vanilla handlers fire, and
-  hand-built Images looked nothing like the menu.
-- Focus goes through `Selectable.Select()` rather than a hand-resolved
-  `EventSystem` overload, and the tick puts focus back on the first row if it
-  leaves the page.
+- Opening it hides the column's own button objects and adds the page rows as
+  children of that same column. The column's decorative children, RectTransform,
+  LayoutGroup and CanvasGroup stay untouched, so the page sits in exactly the
+  same place and fades with the pause menu instead of floating on a nested canvas.
+- Rows are **copies of the pause menu's own Settings button**, so sprite,
+  outline, font, layout and press animation are the game's. `Wire` clears copied
+  runtime listeners before adding the row action. `playerFarming` is left null so
+  `UINavigatorNew` uses `AllowInputOnlyFromPlayer`, the player who opened the
+  pause menu; controller input therefore works for guests as well as the host.
+  Confirmation goes through the game's native `MMButton.TryPerformConfirmAction`
+  (sound and vibration included).
+- The first row (`Category: ...`) cycles the five categories (Co-op, Camera,
+  Dialogue, Tithes, Cheats) on confirm/click, with option rows and `Back` below
+  it. Explicit vertical navigation links are written through the `Navigation`
+  properties (its backing fields are private); when the column has a LayoutGroup
+  the rows join it and the layout is rebuilt immediately. Focus goes through
+  `UINavigatorNew.ChangeSelection` so the native highlight follows, with
+  `Selectable.Select()` as fallback.
+- Player-opened `UIMenuBase` menus — the Divine Inspiration upgrade tree, the
+  build menu, the cooking/kitchen menu, indoctrination, confirmation overlays,
+  shops and the follower wheel/summary — are local to the player who opened
+  them. `UINavigatorNew` input is pinned to the owner (including the fresh
+  interaction initiator captured in the same frame), and the split director
+  keeps the panes alive instead of merging. Only system overlays (pause,
+  settings, mod settings, main menu, credits and error dialogs) stay global and
+  merge split view.
+- Full-screen game menus keep their original `ScreenSpaceOverlay` canvas,
+  `CanvasScaler` and authored layout. Their children are wrapped under one
+  `RectTransform` that is uniformly scaled (never stretched) and centered in
+  the owner's pane, with an opaque backdrop covering just that pane. This keeps
+  `RectTransform` coordinates, anchored positions, scroll views and the upgrade
+  cursor identical to the game's own layout; switching these menus to
+  `ScreenSpaceCamera` previously produced a double-width logical canvas that
+  broke the tree/build/cooking layouts. Child pages of an already wrapped menu
+  (the build menu categories) attach to the same wrapper instead of being
+  scaled independently.
+- Follower panels and the dialogue sheet still use the pane-camera canvas path,
+  which fits those fixed-size overlays. Unsupported shared canvases fall back to
+  scaling just the menu's own container.
+
+## 8.4 Split-screen interactions, dialogues and shrine souls
+
+- Player-initiated dialogue scenes (NPC talks, follower conversations, shop
+  callbacks from a local menu) in co-op are treated as local conversations.
+  The letterbox, conversation camera mode, camera offset, target zoom and
+  `BiomeConstants.DepthOfFieldTween` are suppressed while a local dialogue or
+  local UI is active. Scripted cutscenes triggered by story coroutines or with
+  a letterbox already up still use the vanilla camera and lock.
+- Depth of field is disabled for the whole co-op session. The split cameras are
+  clones of the main `Camera` component only and do not carry its
+  post-processing layer, so an enabled DOF on the main camera blurred exactly
+  one pane and appeared to "swap" panes when the split layout changed. The
+  reflection now targets `PostProcessEffectSettings.enabled`'s `BoolParameter`
+  value (the earlier code mistakenly cast the parameter object itself) and
+  `DepthOfFieldTween` is suppressed while co-op is active.
+- `SplitScreenFeature` keeps a baseline gameplay camera offset captured while
+  merged and no conversation is active. If a scripted conversation moves or
+  zooms the single main camera, `BeginSplit` reuses that clean framing instead
+  of adopting the displaced camera as the split offset, so all panes remain
+  centred on the players.
+- Pane localisation wraps every root `Canvas` owned by a menu/dialogue
+  instance, not just the menu's primary canvas. The upgrade tree renders its
+  viewport on a companion canvas; leaving that canvas full-screen overlapped
+  the other player and misaligned the cursor from its nodes. The tree also
+  resets its cursor lock on open and preserves ability points for free-mode
+  unlocks.
+- Local co-op menus (build, cooking, upgrade tree, follower wheel, shops,
+  confirmations, etc.) no longer pause the world: while any owned local UI is
+  open, `Time.timeScale` is kept at 1 and only the owner's gameplay input is
+  gated. The other player keeps moving, fighting and collecting.
+- Escape/pause, settings/details and other global menus gate every player's
+  gameplay input. Ordinary dialogues also freeze both players' normal gameplay
+  input; only the dialogue owner may advance the text. Scripted/letterboxed
+  cutscenes keep the vanilla all-player freeze.
+- Global `PlayerFarming.SetStateForAllPlayers(Inactive)` calls are suppressed
+  while a player-owned interaction/dialogue context is active, so starting a
+  follower wheel or dialogue can never leave the other player Inactive. On
+  conversation end we release our dialogue handle, abort any in-flight
+  `GoToAndStop` path and clear the deferred `InactiveOnArrival` callback before
+  returning to Idle; a bystander recovery pass also clears stale Inactive state
+  after local UI closes.
+- Gameplay input from `RewiredGameplayInputSource` is blocked per player while
+  that player owns a local menu (axes become 0, button-down/held become false,
+  button-up becomes true to release active holds), for all players during
+  dialogues and global menus, and for both players during cutscenes. Closing a
+  menu keeps a short input latch so the accept/cancel press that dismissed it
+  cannot fall through into world interactions, movement, attacks or dodges.
+  The interaction call site, the delayed 0.05s co-op callback and
+  `Interaction.OnInteract` are all re-gated so a press made just as a menu
+  opens cannot fire a teleporter or other interaction. Pause/menu buttons and
+  dialogue-advance input stay available to the UI that needs them.
+- The companion-canvas scan also walks canvas ancestors manually and re-runs
+  for active menus every few frames, so canvases that are inactive when `Show`
+  returns (such as the upgrade tree viewport) are still wrapped once shown.
+  Pane wrappers add a `RectMask2D` so menu layers can never bleed into the
+  other pane. Upgrade-tree nodes, connections, tier locks, cursor, compute
+  effect and background canvases are re-scanned and any stray top-level layer
+  is moved under the pane wrapper; ScreenSpaceCamera companion canvases are
+  rendered as overlays while wrapped.
+- The upgrade tree's full-screen goop wipe (`BiomeConstants.GoopFadeOut/In`)
+  is suppressed while a local menu is opening, open or closing so it never
+  darkens the other player's pane.
+- While a local menu is open, the OS cursor stays visible whenever any co-op
+  player is on keyboard and mouse; the navigator's update postfix restores it
+  after `UINavigatorNew.Update` hides it for a controller-owning menu.
+- With the free-everything cheat off, upgrade-tree node clicks go through the
+  game's vanilla selection/cost/prerequisite rules instead of the free-mode
+  chain-unlock shortcut.
+- The game's Spine LOD manager (`SkeletonAnimationLODManager` /
+  `SkeletonAnimationLODGlobalManager`) tests renderer bounds only against
+  `Camera.main`'s frustum. In split view that hid trees/characters in the other
+  pane and stopped their skeleton updates, which froze chopping animations and
+  their hit events. `SpineLodFeature` treats a skeleton as visible when any
+  active pane camera sees its bounds and suppresses the resulting `QualityToOff`
+  switch. `CameraDistanceAlpha` likewise uses the nearest pane camera instead
+  of `Camera.main` for its fade distance.
+- Dedicated conversation canvases use the same overlay pane wrapper instead
+  of switching to `ScreenSpaceCamera`; the camera switch left the dialogue
+  invisible in split view and stranded its owner in the inactive conversation
+  state. A visibility guard and a Cancel-button fallback close a local
+  dialogue if it ever fails to appear.
+- `PlayerFarming.IsPlayerWithinScreenView(ref Vector3)` is prefixed while split
+  view is active. The guest's position is tested against their own pane camera
+  (with the main camera and clone cameras as fallbacks) instead of
+  `CameraManager.CameraRef`, which only covers the host's viewport. This was
+  why a guest standing at an object could not interact until the host's camera
+  included them.
+- `Interactor.GetActivationDistanceModifier()` returns 0 in co-op instead of
+  subtracting the vanilla 0.25 interaction range simply because two players
+  exist.
+- Many hold-style interaction updates call
+  `RewiredGameplayInputSource.GetInteractButtonHeld/Up/Down(null)`. The null
+  player resolves to `PlayerFarming.Instance` (the host), so a guest's hold
+  belonged to the host. For null-player calls the mod now treats held/down as
+  "any player" and up as "no player still holding"; explicit-player calls are
+  unchanged. This also covers Divine Inspiration's 4-second soul hold.
+- Divine Inspiration normally opens the upgrade tree whenever
+  `UpgradeSystem.AbilityPoints > 0`; earlier free-mode builds also wrote 999
+  into that persistent counter, so holding primary could never collect souls.
+  `FreeEverythingFeature` now clears that legacy sentinel once on the first
+  tick (values >= 900 in `AbilityPoints`/`DiscipleAbilityPoints` go to 0) and
+  no longer writes points. While free mode is on and the shrine has souls,
+  `UpgradeSystem.AbilityPoints` is masked to 0 only inside the shrine's
+  `OnInteract`/`GetLabel`/`GetSecondaryLabel` calls (same-frame scope with a
+  frame guard so a skipped postfix cannot leave the real counter hidden). The
+  primary action holds to collect souls and the secondary action keeps
+  "Ability screen" for the upgrade tree. Without free mode the vanilla
+  point-spending behaviour is unchanged.
+
+## 8.5 Upgrade tree chains, central branches and free mode
+
+`UpgradeTreeFeature` handles the tree's prerequisite rules without rewriting
+the persistent save data during normal play:
+
+- **Prerequisite closure.** Clicking a locked/unavailable node with enough
+  ability points walks the `PrerequisiteNodes` alternatives (the game treats
+  any one unlocked prerequisite as satisfying the node), the `RequiresUpgrade`
+  reveal parent, and the central-tier chain for every tier above the current
+  tier. Missing side nodes needed to meet `NumRequiredNodesForTier` are added
+  from currently available nodes. The whole chain is unlocked in order through
+  `UpgradeSystem.UnlockAbility(type, false)`, the point count is reduced by the
+  number of pre-unlocked nodes, the menu reconfigures, and `PerformUnlock` runs
+  its normal animation for the clicked node. A directly available node with no
+  prerequisites still uses the vanilla hold-to-confirm overlay.
+- **Central upgrades.** The tier's `CentralNode` is unlocked through the same
+  path and becomes Available once its count threshold and prerequisites are
+  met, even if a saved tier counter and the unlocked nodes disagree. Temple
+  upgrades (`Building_Temple2=64`, `Temple_III=83`, `Temple_IV=84`) trigger
+  `BiomeBaseManager.UpgradeBase`'s long world routine. When a single click
+  unlocks several central upgrades, only the highest-tier one runs its
+  cutscene; intermediate `UpgradeBase` calls are suppressed so two temple
+  routines never overlap.
+- **Free mode.** With `[Features] FreeEverything` on, every node is forced
+  visible, active and selectable (including hidden/DLC/locked prerequisites),
+  tiers and structure requirements do not gate selection, and clicking any
+  node unlocks it plus its missing prerequisites without spending ability
+  points. Note that `UpgradeSystem.Type` has a real value at 0
+  (`Combat_ExtraHeart1`), so the feature uses -1 internally for "no upgrade"
+  and only the game's `requiresUpgrade` field treats 0 as its own sentinel.
 
 ## 9. Version tolerance
 
@@ -521,13 +703,13 @@ re-derive it.
 | The Tauri app deploys its **bundled** `RemotePlayEnhanced.dll` (`app/src-tauri/resources/bundle`), not the freshly built one | A stale bundle silently downgrades a local build on "Install / repair"; refresh the bundle after every local build |
 | Rows instantiated from a button template rendered nowhere (an empty mod page) | Reuse the cloned vanilla buttons in place; layout comes from the prefab |
 | The pause menu sets no `Time.timeScale` itself; gameplay is held by input gating the co-op patches bypass | `PauseMenuState` skips `PlayerFarming.Update` while the live pause menu is active |
-| Skipping `PlayerFarming.Update` alone still let followers and world timers run | `PauseMenuState` also pins `Time.timeScale` to 0 while the menu is up and restores the saved value afterwards |
+| Skipping `PlayerFarming.Update` alone still let followers and world timers run | `PauseMenuState` writes `Time.timeScale = 0` natively while the menu is up and restores the saved value afterwards |
 | The app carried the only settings UI | Settings moved into the pause-menu page; the app now only installs, launches, reports and uninstalls |
 | The game already ships a single affordability switch (`CheatConsole.BuildingsFree`, 14 readers) | Free mode sets the developers' own flag instead of patching each cost check, and adds a spend block on top |
-| The page clone was parented under the column it then hid | Instantiate into the column's parent so the clone is a sibling; a child clone is destroyed visually with its host |
-| Game code writes `Time.timeScale` after the mod's `Update`, so a once-per-frame pin was overwritten | Patch the setter with `Priority.First` and force 0 while the menu is live |
+| Cloned settings rows were given `LocalPlayer()` as `playerFarming` and private `Navigation` fields were written by reflection | Leave `playerFarming` null so `AllowInputOnlyFromPlayer` applies, and set the public `Navigation` properties; rows live in the native pause column |
+| Harmony prefixes on the internal-call `Time.set_timeScale` made native time-scale writes a no-op | Do not patch the setter; write 0/1 directly from the owning feature's tick |
 | `PlayerFarming.Update` does not move the player | `PlayerController.Update` owns walking, dodging and lunging, and `Interactor.Update` polls the interact button; both are what the pause hold has to skip |
-| Explicit `Navigation` links with no targets left the settings page unusable | Use Unity's `Vertical` mode and disable every other selectable while the page is up |
+| Explicit `Navigation` links with no targets left the settings page unusable | Write real up/down targets through `Navigation` properties; global menus such as the upgrade tree stay out of local UI handling entirely |
 | An incremental `dotnet build` silently reused a stale assembly after file times drifted | Check that the startup log's build id changed, or build with `-t:Rebuild` |
 
 ## 14. Milestones
@@ -560,3 +742,16 @@ re-derive it.
     player updates skipped and mod hotkeys gated while the escape menu is open.
 18. ✅ Everything is free: `[Features] FreeEverything`, a `CHEATS` tab in the
     in-game page, the game's own free-flag plus a block on every spend.
+19. ✅ Pane-local player menus: the upgrade tree, cooking/kitchen menu,
+    indoctrination, confirmations and other player-opened `UIMenuBase` screens
+    stay in the opener's split pane with owned navigator input; only system
+    overlays are global/full-screen.
+20. ✅ Split-screen interactions: guests can interact with objects at any
+    distance from the host, hold-style interactions read the initiating
+    player's input instead of the host fallback, and Divine Inspiration's
+    primary action collects souls rather than being hijacked by the upgrade
+    tree while free mode is active.
+21. ✅ Upgrade tree chains, central branches and free mode: downstream upgrades
+    unlock their missing prerequisite chain in one click, central Temple
+    upgrades advance together with a single cutscene, and free mode makes every
+    node visible and unlockable without prerequisites or point costs.

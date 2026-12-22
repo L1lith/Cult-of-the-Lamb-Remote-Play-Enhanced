@@ -1,73 +1,46 @@
 # Cult of the Lamb — Remote Play Enhanced
 
-A standalone *Cult of the Lamb* mod that turns the game's two-player local co-op
-into a **4-player, dynamic split-screen** experience, for ordinary couch co-op
-and **Steam Remote Play Together** alike, with a Tauri desktop app for
-installing, updating and uninstalling it. The mod's settings live in the game's
-pause menu, not in the app.
+A standalone co-op expansion for *Cult of the Lamb* that raises local co-op to
+**up to four players** with **dynamic split-screen**, working both for couch
+co-op and **Steam Remote Play Together**. A Tauri desktop companion installs,
+repairs, updates and uninstalls the mod and displays the game's capability
+report.
 
-No BepInEx is used. The mod brings its own Doorstop 4.5 proxy,
-bootstrap and Harmony runtime. That also means it does **not** load BepInEx
-plugins such as Thunderstore mods — the trade was made deliberately: standalone
-loading over third-party plugin compatibility. The bundled Doorstop proxy is
-Windows x64; Linux and macOS would need their own proxy and launcher.
+The mod does not use BepInEx. It ships its own UnityDoorstop 4.5 proxy, bootstrap
+and Harmony 2 runtime, so it loads directly into the game folder. The trade-off
+is that BepInEx plugins and Thunderstore mods cannot be loaded alongside it.
 
-> **Status:** milestones 3–8 implemented (4-player expansion, dynamic split
-> screen, conversation/menu merge, dialogue no-freeze, bulk tithes, desktop app)
-> plus the standalone loader, co-op-safe land purchases and an in-game mod
-> settings page in the pause menu. Release CI and version-tolerance hardening are
-> in place; the next game update should be validated in-game.
-> Read [`docs/DESIGN.md`](docs/DESIGN.md) first — it is the source of truth for
-> architecture, verified findings, the split-screen algorithm, and
-> version-tolerance strategy.
+> **Scope:** designed and tested against the Windows x64 Steam build of *Cult of
+> the Lamb* (Unity 2022.3.62f2). The bundled Doorstop proxy is Windows x64 only.
+> See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture, verified game
+> internals, split-screen algorithm and version-tolerance strategy.
 
-## How it works, in one paragraph
+## Installation
 
-The mod works identically for ordinary couch co-op and for Steam Remote Play
-Together. Remote Play Together streams the host's screen and sends each remote
-player's input back as a virtual gamepad, so every player is local to the host
-process. There is no network layer and no server. The mod therefore only has to
-do three things: let the game accept more than two local players, split the view
-when they spread out and merge it when they regroup, and stop dialogues from
-freezing everyone else.
+### Desktop app (recommended)
 
-## Verified against the installed build
+1. Download the latest app release for your platform from the repository's
+   Releases page.
+2. Open the app; it locates *Cult of the Lamb* through the Steam library folders
+   or accepts a manual game-folder path.
+3. Choose **Install / repair standalone mod**.
+4. Launch the game normally or use **Launch through Steam**.
 
-- **One player skeleton, not two.** The Lamb and Goat are Spine skins on the
-  shared `player-main` skeleton, which is why they share one atlas. Guest
-  avatars are therefore a skin assignment, not a new art set.
-- **Co-op is list-based.** `SetStateForAllPlayers`, `PositionAllPlayers` and
-  `DoAllPlayersHaveJoysticks` already exist; the 2-player limit sits in the
-  spawn/UI layer, not the core.
-- **The camera is scriptable.** `CameraFollowTarget` accepts multiple targets and
-  exposes zoom/offset setters, so split screen can drive supported APIs rather
-  than fighting the camera.
-- **No SteamStub.** The executable is a stock Unity player; storing this is why
-  no unpacking step exists.
+If another `winhttp.dll` loader (such as BepInEx) is already present, the app
+offers **Back up and replace**. It renames the existing `winhttp.dll` and
+`doorstop_config.ini` to `*.rpe-backup-<timestamp>` before installing this
+loader. The app can also remove the mod and loader it installed.
 
-Architecture detail, asset locations and the atlas vocabulary are in
-[`docs/DESIGN.md`](docs/DESIGN.md) §3–§5 and §13.
+### Manual install
 
-## Layout
-
-```
-docs/DESIGN.md        architecture and decisions (source of truth)
-loader/               Doorstop 4.5 proxy, config and LGPL license
-mod/                  standalone mod — C#, Harmony 2
-  src/
-  bootstrap/          Doorstop entry point
-app/                  Tauri + Rust shell, SolidJS UI
-  src/
-  src-tauri/
-.github/workflows/    CI: build mod, build app, publish releases
-```
-
-Installed layout:
+Download the standalone `mod-v*` release zip and extract it into the game folder
+so the layout is:
 
 ```
 Cult of the Lamb/
   winhttp.dll
   doorstop_config.ini
+  .doorstop_version
   RemotePlayEnhanced/
     Bootstrap.dll
     RemotePlayEnhanced.dll
@@ -75,66 +48,167 @@ Cult of the Lamb/
     config.cfg
     capabilities.json
     RemotePlayEnhanced.log
+    LICENSE-Doorstop.txt
+    LICENSE-Harmony.txt
+    README.md
 ```
+
+The first launch writes `config.cfg` with defaults and `capabilities.json` with
+the status of each feature.
 
 ## Features
 
-| Feature | Behaviour |
+| Area | Behaviour |
 |---|---|
-| Up to 4 local players | Guests share the host's cult; slots fill as controllers connect |
-| Dynamic split screen | 1 → 2 → 4 viewports by player spread, with hysteresis |
-| Instant intro skip | Splash logos and the Devolver video are skipped automatically |
-| No telemetry uploads | Unity crash reports and analytics are disabled; logs stay local |
-| Local follower interaction | Follower menu floats by the interacting player and does not pause the game |
-| Split camera guard | Game camera zoom no longer fights the split view |
-| Boss areas merge | Boss rooms use one camera so the whole fight stays visible |
-| Uninstall | The app can remove the mod and its loader to restore the vanilla game |
-| Split area culling | Off-screen player can see and interact with their area |
-| No dialogue freeze | Free movement during conversations; auto-exit when you walk away |
-| Bulk tithes | Collect every follower in radius at once; no doctrine requirement |
-| Co-op land purchases | Only the buyer is locked during the land reveal; the other players keep playing and the view stays full screen |
-| In-game mod settings | The only settings screen: MOD SETTINGS in the pause menu, every toggle and value inside, written to config.cfg live |
-| Pause holds everything | Game time pinned to 0, player updates skipped and mod hotkeys gated while the escape menu is open |
-| Everything is free | Optional cheat: no cost for buildings, upgrades, abilities, rituals or shops, and nothing is ever spent |
+| Up to 4 local players | The host and each connected gamepad fill slots; the first guest joins from the pause menu, additional gamepads hot-join automatically |
+| Dynamic split screen | Splits into 2, 3 or 4 panes when players spread apart and merges when they regroup, with hysteresis and smooth transitions |
+| Per-player UI | Player-opened menus, dialogues, the Divine Inspiration tree, the cooking timing minigame and follower interactions render in the initiating player's pane and take only that player's input |
+| Global screens | Pause, settings, mod settings, main menu, credits and error screens cover the full screen, freeze both players and merge the view |
+| No dialogue freeze | Ordinary conversations lock only the player who started them; the other player keeps moving, and conversations end when the owner walks away |
+| Split interaction access | Guests can see and interact with objects in their own pane regardless of where the host is; hold-style interactions read the initiator's input |
+| Divine Inspiration | Collect stored shrine souls with the primary hold while souls remain; the upgrade tree opens from the secondary action |
+| Upgrade tree | Clicking a locked node with enough ability points unlocks its missing prerequisite chain; optional free mode unlocks any node and its prerequisites |
+| Co-op land purchases | Only the buyer is held during the land reveal, and the view stays on one screen for the sequence |
+| Bulk tithes | One key collects from every follower in a radius without requiring the Extort Tithes doctrine |
+| Pause holds everything | Game time is pinned to zero and player updates are skipped while the escape menu is open |
+| Optional cheats | Free everything (no costs, full tree) and instant building and harvesting, stored per save slot |
+| Intro skip and privacy | Startup splash chain is skipped; Unity/UGS crash reporting and analytics are disabled locally |
 
-COTLMP is **not** a dependency. If a `COTLMP` folder is present the mod disables
-its co-op patches so the two cannot fight over `CoopManager`.
+The mod is installed with its own standalone loader. No network layer or server
+is involved: Steam Remote Play Together streams the host's screen and sends each
+remote player's input back as a local virtual gamepad, so the mod only has to
+expand local co-op, split the view and route ownership and input correctly.
+
+## In-game settings
+
+All user-facing mod settings live in the game's pause menu under
+**MOD SETTINGS**. Changes are written to `RemotePlayEnhanced/config.cfg`
+immediately. The desktop app only installs the mod, launches the game and
+displays the capability report; it does not have a separate settings screen.
+
+| Section | Key | Default | Meaning |
+|---|---|---|---|
+| Features | `AutoHotJoin` | `true` | Fill free slots when extra gamepads connect |
+| Features | `DynamicSplitScreen` | `true` | Split/merge by player spread |
+| Features | `DialogueNoFreeze` | `true` | Let other players move during ordinary conversations |
+| Features | `BulkTithes` | `true` | Collect from every follower in range |
+| Features | `CoopLandPurchase` | `true` | Keep land purchases from freezing non-buyers |
+| Features | `InGameSettings` | `true` | Show MOD SETTINGS in the pause menu |
+| Features | `FreeEverything` | `false` | Free buildings, upgrades, abilities, rituals and shops; full upgrade tree |
+| Features | `FastActions` | `false` | Instant building and harvesting |
+| Camera | `MergeDistance` | `8` | World spread below which split view merges |
+| Camera | `SplitDistance` | `10` | World spread above which split view activates |
+| Camera | `TransitionMs` | `250` | Viewport transition time |
+| Camera | `StateDwellMs` | `500` | Minimum time between split layout changes |
+| Camera | `Padding` | `1.5` | World units kept around each cluster |
+| Camera | `MaxSplitSize` | `16` | Largest orthographic half-height per viewport |
+| Dialogue | `ExitRadius` | `6` | Walk-away distance that ends a conversation |
+| Tithes | `Radius` | `8` | Bulk-tithe collection radius |
+| Tithes | `Key` | `T` | Bulk-tithe shortcut |
+| Tithes | `Cooldown` | `2` | Seconds between bulk collections |
+
+`SplitDistance` must stay above `MergeDistance`; the mod clamps it at startup if
+the file violates that.
+
+The two cheat toggles are tracked per save slot in
+`RemotePlayEnhanced/cheats.cfg`, so enabling them in one save does not carry
+into another.
+
+## Compatibility and limits
+
+- **No BepInEx:** Thunderstore/BepInEx plugins are not loaded by this build. If
+  a `COTLMP` folder or `BepInEx/plugins/COTLMP/` is detected, the mod logs a
+  warning and disables its co-op patches to avoid conflicting with COTLMP.
+- **Windows loader:** the packaged Doorstop proxy is Windows x64; Linux and
+  macOS would need their own Doorstop build and launcher.
+- **Per-player HUD:** the vanilla health HUD has only two heart groups, so
+  players 3 and 4 share the second group until the HUD is cloned per player.
+- **Cameras:** split cameras copy the base camera component but not
+  post-processing volumes, and are not clamped by `CameraLimiter`; colour
+  grading can differ slightly between panes and room edges may be visible.
+- **Mouse aim:** `Camera.main` retains the first viewport's rect, so mouse-to-
+  world aim is exact in that pane; gamepad players are unaffected.
+- **Bulk tithes:** the shortcut is a host keyboard binding; remote gamepad
+  players use the vanilla Extort interaction when the doctrine is available.
+- **Scripted scenes:** scripted/letterboxed scenes keep the vanilla camera and
+  freeze instead of using the local co-op UI path.
 
 ## Building
 
+Requirements:
+
+- .NET 8 SDK for the mod and bootstrap (Unity reference assemblies come from the
+  public `UnityEngine.Modules` NuGet package; no game DLLs are required to build)
+- Node.js 22 for the Astro/SolidJS frontend and tests
+- Rust stable plus the Tauri system dependencies for the desktop shell
+- Windows x64 for running the packaged mod
+
 ```bash
-# Mod + bootstrap (needs the .NET SDK; Unity stubs come from NuGet)
+# Mod and standalone bootstrap
 dotnet build mod/RemotePlayEnhanced.csproj -c Release
 dotnet build mod/bootstrap/RemotePlayEnhanced.Bootstrap.csproj -c Release
 
-# App frontend (works in a browser without Rust)
+# Frontend and Rust core tests
 cd app
 npm install
-npm run dev
+npm test
+cargo test --manifest-path src-tauri/core/Cargo.toml
 
-# App shell (needs Rust and the Tauri system dependencies)
+# Desktop app (browser preview is available with `npm run dev`)
 npm run tauri dev
 ```
 
-For a packaged app, assemble the standalone bundle under
-`app/src-tauri/resources/bundle/` first. See
-[`app/README.md`](app/README.md).
+The mod build copies `0Harmony.dll` from `Lib.Harmony`. Assemble the standalone
+bundle under `app/src-tauri/resources/bundle/` from:
 
-Tests:
-
-```bash
-cd app && npm test
-cargo test --manifest-path app/src-tauri/core/Cargo.toml
+```
+loader/winhttp.dll, doorstop_config.ini, .doorstop_version,
+loader/LICENSE-Doorstop.txt, loader/LICENSE-Harmony.txt,
+mod/bin/Release/RemotePlayEnhanced.dll, 0Harmony.dll,
+mod/bootstrap/bin/Release/Bootstrap.dll
 ```
 
-Releases are built by `.github/workflows/mod.yml` and
-`.github/workflows/app.yml`:
+The same tree is assembled by CI in `.github/workflows/mod.yml` and
+`.github/workflows/app.yml`. Pushing a `mod-v*` tag builds and publishes the
+standalone zip; pushes and pull requests build and test both projects.
 
-- pushing a `mod-v*` tag builds and publishes a standalone zip containing the
-  Doorstop proxy, bootstrap, mod and Harmony;
-- pushes to `main` create draft app releases with updater artifacts;
-- pull requests build both without publishing.
+## Project layout
 
-The app workflow builds the mod and bootstrap, tests both the JavaScript config
-model and the dependency-free Rust core, then packages the Windows/macOS/Linux
-matrix with `tauri-action`. Updater signing keys are repo secrets.
+```
+docs/DESIGN.md              architecture, verified findings, version tolerance
+loader/                     Doorstop 4.5 proxy, config and LGPL license
+mod/                        standalone C# mod and Doorstop bootstrap
+  src/                      feature code, split-screen math, config and logging
+  bootstrap/                Doorstop entry point and assembly resolver
+app/                        Tauri 2 + Astro + SolidJS desktop companion
+  src/                      frontend UI and bridge
+  src-tauri/core/           dependency-free Rust config/Steam/deploy library
+  tests/                    node:test frontend/config tests
+.github/workflows/          CI builds and release packaging
+```
+
+The mod contains no compile-time reference to `Assembly-CSharp.dll`; game types
+are resolved by name at runtime and unsupported or renamed targets degrade into
+an `unavailable` entry in `capabilities.json` rather than failing startup.
+
+## Diagnostics
+
+Files written beside the mod in `RemotePlayEnhanced/`:
+
+- `RemotePlayEnhanced.log` — mod log, including a build id on the startup line
+- `capabilities.json` — per-feature state (`active`, `degraded`, `unavailable`)
+- `config.cfg` — shared settings file, editable in the pause menu or by hand
+- `cheats.cfg` — per-save-slot cheat toggle profiles
+
+The desktop app reads `capabilities.json` to show what is actually working on
+the current game build.
+
+## Credits and licenses
+
+- [UnityDoorstop](https://github.com/NeighTools/UnityDoorstop) 4.5 — LGPL-2.1;
+  see `loader/LICENSE-Doorstop.txt`.
+- [Harmony](https://github.com/pardeike/Harmony) 2 — MIT; see
+  `loader/LICENSE-Harmony.txt`.
+- *Cult of the Lamb* is a trademark of its respective owners. This project is an
+  unofficial mod and is not affiliated with or endorsed by Massive Monster or
+  Devolver Digital.

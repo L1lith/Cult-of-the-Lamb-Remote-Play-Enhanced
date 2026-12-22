@@ -7,15 +7,12 @@ namespace RemotePlayEnhanced
     /// <summary>
     /// "Everything is free": nothing costs anything while the setting is on.
     ///
-    /// Deliberately limited to the economy. Earlier versions also reached into the
-    /// upgrade tree - overriding node states, writing tier counters, injecting
-    /// structure history, unlocking prerequisites - and every one of those either
-    /// made the menu reconfigure itself continuously (the cursor jumping to the top
-    /// with the selection sound hammering) or started world sequences that could not
-    /// finish (the temple softlock). A stable tree and an externally forced tree are
-    /// mutually exclusive, and stability wins.
+    /// Deliberately limited to the economy. The upgrade tree keeps its own
+    /// dedicated feature (<see cref="UpgradeTreeFeature"/>), which handles
+    /// free-mode chain unlocks without forcing node states or stocking the
+    /// persistent ability-point counters.
     ///
-    /// Three levers, all about cost:
+    /// Levers, all about cost:
     ///
     /// 1. Paying. A purchase ends in a negative `Inventory.ChangeItemQuantity`. It is
     ///    allowed through and refunded immediately, so the transaction is real to
@@ -23,22 +20,22 @@ namespace RemotePlayEnhanced
     ///    Zeroing the deduction instead is what stalled those sequences.
     /// 2. Affordability. `ItemCost.CanAfford` and the stock count answer yes, and the
     ///    game's own `CheatConsole.BuildingsFree` flag is held on.
-    /// 3. Upgrade points, topped up for real so the altar's own maths stays correct.
     ///
-    /// Cult upgrades are still bought through the altar exactly as the game intends;
-    /// the cheat only removes their price. `CheatConsole.BuildingsFree` already makes
-    /// `CultUpgradeData.UserCanAffordUpgrade` return true, and the refund in lever 1
-    /// makes the real transaction harmless. Nothing in the temple or the upgrade tree
-    /// is written, so the world sequence that completes an upgrade is the game's own.
+    /// The ability-point counters are intentionally left alone. Older builds kept
+    /// writing 999 into them, which persisted in the save and made the shrine open
+    /// the upgrade tree instead of allowing soul collection; the first tick clears
+    /// that sentinel once.
     /// </summary>
     internal static class FreeEverythingFeature
     {
         internal const string Id = "everything-is-free";
 
-        /// <summary>Points kept in the upgrade counters while the setting is on.</summary>
+        /// <summary>Stock count returned while the cheat is on, and the sentinel the old
+        /// upgrade-point stocker wrote into the save.</summary>
         private const int StockedPoints = 999;
+        private const int OverstockThreshold = 900;
 
-        /// <summary>How often the counters are topped up, in milliseconds.</summary>
+        /// <summary>How often the cheat flags are refreshed, in milliseconds.</summary>
         private const int RestockMs = 500;
 
         internal static bool Active { get; private set; }
@@ -48,13 +45,18 @@ namespace RemotePlayEnhanced
         private static FieldInfo _buildingsFreeField;
         private static PropertyInfo _abilityPointsProperty;
         private static PropertyInfo _disciplePointsProperty;
+        private static Type _dataManagerType;
+        private static FieldInfo _abilityPointsDataField;
+        private static FieldInfo _disciplePointsDataField;
+        private static FieldInfo _abilityPointDeltaField;
+        private static FieldInfo _disciplePointDeltaField;
         private static int _patched;
         private static bool _affordPatched;
         private static bool _quantityPatched;
-        private static bool _pointsPatched;
         private static bool _applied;
         private static bool _refunding;
         private static bool _baseline;
+        private static bool _pointsCleaned;
         private static int _lastRestock;
 
         internal static bool Enabled()
@@ -92,6 +94,19 @@ namespace RemotePlayEnhanced
                 _disciplePointsProperty = upgradeSystem == null
                     ? null
                     : AccessTools.Property(upgradeSystem, "DisciplePoints");
+                if (upgradeSystem != null)
+                {
+                    _abilityPointDeltaField = AccessTools.Field(upgradeSystem, "OnAbilityPointDelta");
+                    _disciplePointDeltaField = AccessTools.Field(upgradeSystem, "OnDisciplePointDelta");
+                }
+
+                _dataManagerType = AccessTools.TypeByName("DataManager");
+                if (_dataManagerType != null)
+                {
+                    _abilityPointsDataField = AccessTools.Field(_dataManagerType, "AbilityPoints");
+                    _disciplePointsDataField = AccessTools.Field(_dataManagerType, "DiscipleAbilityPoints");
+                }
+                _pointsCleaned = false;
 
                 _harmony = new Harmony(Plugin.Guid + ".free-everything");
 
@@ -135,17 +150,10 @@ namespace RemotePlayEnhanced
                         _quantityPatched = true;
                 }
 
-                // 3. Upgrade counters.
-                _pointsPatched = (_abilityPointsProperty != null
-                                  && _abilityPointsProperty.CanWrite)
-                                 || (_disciplePointsProperty != null
-                                     && _disciplePointsProperty.CanWrite);
-
                 Active = true;
                 Reason = (_affordPatched ? "every cost is affordable" : "spending is free")
                          + (_quantityPatched ? ", stock reads as plentiful" : "")
-                         + (_pointsPatched ? ", upgrade points kept stocked" : "")
-                         + (_buildingsFreeField != null ? ", marked free" : "");
+                         + (_buildingsFreeField != null ? ", marked free, upgrade tree unlocks free" : ", upgrade tree unlocks free");
 
                 Plugin.Log.LogInfo("FreeEverything: " + Reason);
             }
@@ -169,6 +177,9 @@ namespace RemotePlayEnhanced
                 return;
             _lastRestock = now;
 
+            if (!_pointsCleaned)
+                CleanupOverstockedPoints();
+
             if (Enabled())
             {
                 if (!_applied)
@@ -180,7 +191,6 @@ namespace RemotePlayEnhanced
                 }
 
                 WriteBuildingsFree(true);
-                StockPoints();
                 return;
             }
 
@@ -193,32 +203,70 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// Tops the counters back up. Unlocking spends points normally; this only
-        /// makes sure there are always some, without hiding the real value from the
-        /// game's own bookkeeping.
+        /// Older builds wrote 999 into the persistent ability counters every frame.
+        /// That value is stored in the save and makes the shrine open the upgrade
+        /// tree instead of letting the player collect its souls. Clear that exact
+        /// sentinel once; legitimate values are untouched.
         /// </summary>
-        private static void StockPoints()
+        private static void CleanupOverstockedPoints()
         {
-            Stock(_abilityPointsProperty);
-            Stock(_disciplePointsProperty);
-        }
-
-        private static void Stock(PropertyInfo property)
-        {
-            if (property == null || !property.CanWrite || !property.CanRead)
+            if (_dataManagerType == null || _abilityPointsProperty == null)
                 return;
 
             try
             {
-                object current = property.GetValue(null, null);
-                if (current is int points && points >= StockedPoints)
+                UnityEngine.Object manager = UnityEngine.Object.FindObjectOfType(_dataManagerType);
+                if (manager == null)
                     return;
 
-                property.SetValue(null, StockedPoints, null);
+                _pointsCleaned = true;
+                bool changed = false;
+
+                object ability = _abilityPointsProperty.GetValue(null, null);
+                if (ability is int a && a >= OverstockThreshold && _abilityPointsDataField != null)
+                {
+                    _abilityPointsDataField.SetValue(manager, 0);
+                    changed = true;
+                }
+
+                object disciple = _disciplePointsProperty == null
+                    ? null
+                    : _disciplePointsProperty.GetValue(null, null);
+                if (disciple is int d && d >= OverstockThreshold && _disciplePointsDataField != null)
+                {
+                    _disciplePointsDataField.SetValue(manager, 0);
+                    changed = true;
+                }
+
+                if (!changed)
+                    return;
+
+                InvokeDelta(_abilityPointDeltaField);
+                InvokeDelta(_disciplePointDeltaField);
+                Plugin.Log.LogInfo(
+                    "FreeEverything: reset overstocked upgrade points ("
+                    + StockedPoints + " -> 0).");
             }
             catch (Exception)
             {
-                // A counter that cannot be written simply stays as it is.
+                _pointsCleaned = true;
+            }
+        }
+
+        private static void InvokeDelta(FieldInfo field)
+        {
+            if (field == null)
+                return;
+
+            try
+            {
+                Delegate handler = field.GetValue(null) as Delegate;
+                if (handler != null)
+                    handler.DynamicInvoke();
+            }
+            catch (Exception)
+            {
+                // Refreshing the UI is best-effort.
             }
         }
 

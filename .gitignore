@@ -17,6 +17,7 @@ app/src-tauri/resources/bundle/**
 !app/src-tauri/resources/bundle/RemotePlayEnhanced/.gitkeep
 
 # Local tooling
+.tmp-inspect/
 .vs/
 .vscode/
 *.user

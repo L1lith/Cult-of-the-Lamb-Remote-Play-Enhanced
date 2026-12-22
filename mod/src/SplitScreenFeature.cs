@@ -69,12 +69,24 @@ namespace RemotePlayEnhanced
         private static bool _splitActive;
         private static bool _warnedNoCamera;
 
+        /// <summary>
+        /// Player-local UI canvases live on this layer while split. Only the
+        /// owning player's camera renders it; all other viewports exclude it.
+        /// </summary>
+        private static Component _localUiPlayer;
+        private static int _baseCullingMask;
+        private static bool _hasBaseCullingMask;
+        private static bool _uiIsolationApplied;
+
         private static Vector3 _cameraOffset;
+        private static Vector3 _lastGoodCameraOffset;
+        private static bool _hasLastGoodCameraOffset;
         private static float _singlePlayerSize;
         private static float _transitionSeconds = 0.25f;
         private static SplitScreenMath.Mode _mode = SplitScreenMath.Mode.Merged;
         private static float _timeInMode;
         private static float _lastSpreadLog;
+        private static float _lastMergeLog;
         private static float _lastCameraDebug;
         private static FieldInfo _bossHudInstance;
         private static Type[] _bossAreaTypes;
@@ -95,6 +107,9 @@ namespace RemotePlayEnhanced
         private static SplitScreenMath.Vec2[] _positionsArray = new SplitScreenMath.Vec2[0];
         private static SplitScreenMath.Plan _lastPlan;
         private static bool _hasPlan;
+
+        private static int _frustumCacheFrame = -1000;
+        private static readonly List<Plane[]> _frustumCache = new List<Plane[]>(4);
 
         internal static void Install(bool cotlmpPresent)
         {
@@ -224,9 +239,22 @@ namespace RemotePlayEnhanced
             {
                 ForgetCameraState();
                 _main = main;
+                _baseCullingMask = main.cullingMask;
+                _hasBaseCullingMask = true;
+            }
+            else if (!_splitActive && !_uiIsolationApplied)
+            {
+                // Keep the unisolated camera mask current while merged; the game
+                // may change it for cutscenes or scene transitions.
+                _baseCullingMask = main.cullingMask;
+                _hasBaseCullingMask = true;
             }
 
             ReadPositions(_playersField.GetValue(null) as IList);
+            // AllPositions/AllPlayersVisible used to read this array before the
+            // split branch populated it, so the first merge check saw stale data
+            // and could enter split only to merge again on the same frame.
+            CopyPositions();
 
             if (IsBossArea())
             {
@@ -265,11 +293,25 @@ namespace RemotePlayEnhanced
                 return;
             }
 
+            // Unowned full-screen UIMenuBase menus still take the whole screen.
+            // Player-owned menus (upgrade tree, cooking, wheel, ...) are localised
+            // to their owner's pane and keep the split alive.
+            if (FollowerInteractionUiFeature.HasBlockingGlobalMenu())
+            {
+                LogMergeReason("global menu open");
+                Merge();
+                return;
+            }
+
             // A local follower summary is not a global pause; keep split view
             // alive while one player is reading it.
             bool conversation = IsConversation();
+            bool noFreeze = DialogueNoFreezeFeature.Active
+                            && (settings.EnableDialogueFree == null
+                                || settings.EnableDialogueFree.Value);
             bool localConversation = FollowerInteractionUiFeature.SummaryOpen
                                      || (conversation
+                                         && noFreeze
                                          && DialogueNoFreezeFeature.IsCoopActive
                                          && !DialogueNoFreezeFeature.Scripted);
             if (conversation)
@@ -280,7 +322,7 @@ namespace RemotePlayEnhanced
                     return;
                 }
             }
-            else if (IsInMenu() && !FollowerInteractionUiFeature.SummaryOpen)
+            else if (IsInMenu() && !FollowerInteractionUiFeature.HasActiveLocalMenu())
             {
                 Merge();
                 return;
@@ -294,14 +336,23 @@ namespace RemotePlayEnhanced
                 // scripted camera changes can alter it between splits).
                 _originalRect = main.rect;
                 _hasOriginalRect = true;
+                CaptureGoodCameraOffset(main);
 
                 // Common case: everyone is together. Skip the allocator.
                 float splitThreshold = Mathf.Max(
                     settings.MergeDistance.Value + 0.01f, settings.SplitDistance.Value);
+                if (localConversation)
+                {
+                    // A local dialogue/wheel shrinks the useful range around the
+                    // player who owns it; use the same split radius as Solve so
+                    // the fast path cannot disagree with the planner.
+                    float dialogueRange = Mathf.Max(2f, main.orthographicSize * 0.35f);
+                    splitThreshold = Mathf.Min(splitThreshold, dialogueRange);
+                }
+
                 float spread = CurrentSpread();
                 if (_mode == SplitScreenMath.Mode.Merged
-                    && spread < splitThreshold
-                    && AllPlayersVisible(main, 0.04f))
+                    && spread < splitThreshold)
                 {
                     if (Positions.Count >= 2
                         && Time.realtimeSinceStartup - _lastSpreadLog > 5f)
@@ -318,7 +369,6 @@ namespace RemotePlayEnhanced
             if (!_splitActive)
                 BeginSplit(main);
 
-            CopyPositions();
             SplitScreenMath.Config config = BuildConfig(main, settings);
             config.ForceSplit = false;
             if (localConversation)
@@ -358,6 +408,21 @@ namespace RemotePlayEnhanced
             Active = false;
         }
 
+        /// <summary>
+        /// Marks which player owns the currently localised UI canvas. While
+        /// split, that player's camera is the only one allowed to render
+        /// <see cref="FollowerInteractionUiFeature.PlayerUiLayer"/>.
+        /// </summary>
+        internal static void SetLocalUiOwner(Component player)
+        {
+            if (ReferenceEquals(_localUiPlayer, player))
+                return;
+
+            _localUiPlayer = player;
+            if (_splitActive && _main != null)
+                ApplyCullingMasks();
+        }
+
         private static void ReadPositions(IList players)
         {
             Positions.Clear();
@@ -370,11 +435,12 @@ namespace RemotePlayEnhanced
                 Component player = players[i] as Component;
                 if (player == null)
                     continue;
-                // During a local dialogue keep even a temporarily inactive
-                // player in the layout so the split director can still keep
-                // their pane centered instead of collapsing to one view.
+                // Keep the player who owns an open local UI in the layout even
+                // if the game temporarily deactivates their object. Removed or
+                // disconnected guests are skipped so they cannot create a
+                // phantom split pane.
                 if (!player.gameObject.activeInHierarchy
-                    && !FollowerInteractionUiFeature.SummaryOpen)
+                    && !FollowerInteractionUiFeature.IsActiveOwner(player))
                     continue;
 
                 Vector3 position = player.transform.position;
@@ -426,6 +492,118 @@ namespace RemotePlayEnhanced
                 return Clones[cloneIndex];
 
             return _main;
+        }
+
+        /// <summary>
+        /// True when a world point is visible in at least one active split pane.
+        /// Used by interaction checks that used to test the host camera only.
+        /// </summary>
+        internal static bool IsWorldPointVisibleInAnyView(
+            Vector3 world,
+            out Vector3 screenPoint,
+            Component preferredPlayer = null)
+        {
+            screenPoint = Vector3.zero;
+            if (_main == null)
+                return false;
+
+            Camera preferred = preferredPlayer == null
+                ? _main
+                : CameraForPlayer(preferredPlayer);
+            if (preferred == null)
+                preferred = _main;
+
+            Vector3 first = preferred.WorldToScreenPoint(world);
+            screenPoint = first;
+            if (IsOnScreen(first))
+                return true;
+
+            if (!ReferenceEquals(preferred, _main))
+            {
+                Vector3 mainPoint = _main.WorldToScreenPoint(world);
+                if (IsOnScreen(mainPoint))
+                {
+                    screenPoint = mainPoint;
+                    return true;
+                }
+            }
+
+            for (int i = 0; i < Clones.Count; i++)
+            {
+                Camera clone = Clones[i];
+                if (clone == null || ReferenceEquals(clone, preferred))
+                    continue;
+
+                Vector3 clonePoint = clone.WorldToScreenPoint(world);
+                if (IsOnScreen(clonePoint))
+                {
+                    screenPoint = clonePoint;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsOnScreen(Vector3 point)
+        {
+            return point.z > 0f
+                   && point.x > 0f && point.x < Screen.width
+                   && point.y > 0f && point.y < Screen.height - 50f;
+        }
+
+        /// <summary>
+        /// True when a renderer's bounds fall inside at least one active split
+        /// pane camera. The game's Spine LOD manager tests bounds only against
+        /// Camera.main, which hides and freezes animations in the other panes.
+        /// </summary>
+        internal static bool IsWorldBoundsVisibleInAnyPane(Bounds bounds)
+        {
+            if (!Active || !_splitActive)
+                return true;
+            if (_main == null)
+                return false;
+
+            if (Time.frameCount != _frustumCacheFrame)
+            {
+                _frustumCacheFrame = Time.frameCount;
+                _frustumCache.Clear();
+                if (_main != null && _main.enabled)
+                    _frustumCache.Add(GeometryUtility.CalculateFrustumPlanes(_main));
+                for (int i = 0; i < Clones.Count; i++)
+                {
+                    Camera clone = Clones[i];
+                    if (clone != null && clone.enabled && clone.gameObject.activeInHierarchy)
+                        _frustumCache.Add(GeometryUtility.CalculateFrustumPlanes(clone));
+                }
+            }
+
+            Bounds expanded = bounds;
+            expanded.Expand(1.5f);
+            for (int i = 0; i < _frustumCache.Count; i++)
+            {
+                Plane[] planes = _frustumCache[i];
+                if (planes != null && GeometryUtility.TestPlanesAABB(planes, expanded))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static float NearestActiveCameraHorizontalDistance(float worldX)
+        {
+            float best = float.MaxValue;
+            if (_main != null && _main.enabled)
+                best = Mathf.Abs(_main.transform.position.x - worldX);
+            for (int i = 0; i < Clones.Count; i++)
+            {
+                Camera clone = Clones[i];
+                if (clone == null || !clone.enabled || !clone.gameObject.activeInHierarchy)
+                    continue;
+                float distance = Mathf.Abs(clone.transform.position.x - worldX);
+                if (distance < best)
+                    best = distance;
+            }
+            return best == float.MaxValue ? 0f : best;
         }
 
         private static void CopyPositions()
@@ -611,6 +789,25 @@ namespace RemotePlayEnhanced
             Vector3 centre = AveragePosition();
             Vector3 delta = main.transform.position
                             - new Vector3(centre.x, centre.y, 0f);
+
+            // A conversation/cutscene can move the single main camera far away
+            // or zoom it in while split view is merged. Reusing that displaced
+            // transform as the split-camera offset would put every pane far
+            // from the players, so prefer the last clean gameplay framing.
+            bool suspicious = delta.z > -6f || Mathf.Abs(delta.y) > 14f;
+            bool shifted = _hasLastGoodCameraOffset
+                           && Mathf.Abs(delta.y - _lastGoodCameraOffset.y) > 3.5f;
+            if (_hasLastGoodCameraOffset
+                && (suspicious || shifted || IsConversation()
+                    || FollowerInteractionUiFeature.SummaryOpen))
+            {
+                delta = _lastGoodCameraOffset;
+            }
+            else if (!_hasLastGoodCameraOffset && suspicious)
+            {
+                delta = new Vector3(0f, -8.5f, -10f);
+            }
+
             if (FollowerInteractionUiFeature.SummaryOpen)
             {
                 // During dialogue remove the horizontal conversation offset,
@@ -652,13 +849,21 @@ namespace RemotePlayEnhanced
                 if (camera == null)
                     continue;
 
+                bool wasEnabled = camera.enabled;
                 if (i > 0)
                 {
                     camera.transform.rotation = main.transform.rotation;
-                    camera.cullingMask = main.cullingMask;
                     camera.clearFlags = main.clearFlags;
                     camera.backgroundColor = main.backgroundColor;
                     camera.depth = main.depth + 0.1f * i;
+                }
+
+                if (i > 0 && !wasEnabled)
+                {
+                    // Start a fresh clone at its target rect instead of
+                    // interpolating from the 0.001 placeholder. This avoids a
+                    // one-frame sliver viewport when a third/fourth pane opens.
+                    Snap(camera, plan, i);
                 }
 
                 Drive(camera, plan, i, blend);
@@ -670,6 +875,8 @@ namespace RemotePlayEnhanced
                     Clones[i].enabled = false;
             }
 
+            ApplyCullingMasks();
+
             // The math asks for a merged view: keep driving the main camera
             // until its rect is full again, then hand control back to the game.
             if (plan.Mode == SplitScreenMath.Mode.Merged
@@ -678,6 +885,19 @@ namespace RemotePlayEnhanced
             {
                 Merge();
             }
+        }
+
+        private static void Snap(Camera camera, SplitScreenMath.Plan plan, int viewport)
+        {
+            if (camera == null)
+                return;
+
+            camera.enabled = true;
+            camera.rect = ToScreenRect(plan.Viewports[viewport]);
+            camera.orthographicSize = plan.Sizes[viewport];
+            camera.transform.position =
+                new Vector3(plan.Centers[viewport].X, plan.Centers[viewport].Y, 0f)
+                + _cameraOffset;
         }
 
         private static void Drive(Camera camera, SplitScreenMath.Plan plan, int viewport, float blend)
@@ -727,8 +947,63 @@ namespace RemotePlayEnhanced
             camera.rect = new Rect(0f, 0f, 0.001f, 0.001f);
             camera.transform.position = main.transform.position;
             camera.transform.rotation = main.transform.rotation;
+            if (_hasBaseCullingMask)
+                camera.cullingMask = _baseCullingMask;
             camera.enabled = false;
             return camera;
+        }
+
+        /// <summary>
+        /// Only the owning player's camera may see the localised UI layer.
+        /// Every other viewport excludes it so a dialogue that belongs to one
+        /// player never bleeds into another player's screen.
+        /// </summary>
+        private static void ApplyCullingMasks()
+        {
+            if (_main == null)
+                return;
+
+            bool isolate = _localUiPlayer != null && _hasBaseCullingMask;
+            Camera ownerCamera = null;
+            if (isolate)
+            {
+                ownerCamera = CameraForPlayer(_localUiPlayer);
+                if (ownerCamera == null)
+                    ownerCamera = _main;
+            }
+
+            int mainMask = MaskForCamera(_main, ownerCamera, isolate);
+            if (_main.cullingMask != mainMask)
+                _main.cullingMask = mainMask;
+
+            for (int i = 0; i < Clones.Count; i++)
+            {
+                Camera clone = Clones[i];
+                if (clone == null)
+                    continue;
+                int mask = MaskForCamera(clone, ownerCamera, isolate);
+                if (clone.cullingMask != mask)
+                    clone.cullingMask = mask;
+            }
+
+            _uiIsolationApplied = isolate;
+        }
+
+        private static int MaskForCamera(
+            Camera camera,
+            Camera ownerCamera,
+            bool isolate)
+        {
+            int mask = _hasBaseCullingMask
+                ? _baseCullingMask
+                : (camera == null ? -1 : camera.cullingMask);
+            if (!isolate)
+                return mask;
+
+            int bit = 1 << FollowerInteractionUiFeature.PlayerUiLayer;
+            if (camera != null && ReferenceEquals(camera, ownerCamera))
+                return mask | bit;
+            return mask & ~bit;
         }
 
         private static void LogMergeReason(string reason)
@@ -736,6 +1011,11 @@ namespace RemotePlayEnhanced
             if (!FollowerInteractionUiFeature.SummaryOpen
                 && !DialogueNoFreezeFeature.IsCoopActive)
                 return;
+
+            float now = Time.realtimeSinceStartup;
+            if (now - _lastMergeLog < 1f)
+                return;
+            _lastMergeLog = now;
 
             Plugin.Log.LogInfo("SplitScreen: merge reason: " + reason + ".");
         }
@@ -745,6 +1025,11 @@ namespace RemotePlayEnhanced
             if (!_splitActive)
             {
                 _mode = SplitScreenMath.Mode.Merged;
+                if (_main != null && _hasBaseCullingMask && _uiIsolationApplied)
+                {
+                    _main.cullingMask = _baseCullingMask;
+                    _uiIsolationApplied = false;
+                }
                 return;
             }
 
@@ -756,6 +1041,10 @@ namespace RemotePlayEnhanced
 
             if (_main != null && _hasOriginalRect)
                 _main.rect = _originalRect;
+
+            if (_main != null && _hasBaseCullingMask)
+                _main.cullingMask = _baseCullingMask;
+            _uiIsolationApplied = false;
 
             // Hand the current position to the game's follower before it takes
             // over, so re-enabling does not snap the camera.
@@ -791,6 +1080,32 @@ namespace RemotePlayEnhanced
             _splitActive = false;
             _mode = SplitScreenMath.Mode.Merged;
             _timeInMode = 0f;
+            _localUiPlayer = null;
+            _hasBaseCullingMask = false;
+            _uiIsolationApplied = false;
+            _hasLastGoodCameraOffset = false;
+            _lastGoodCameraOffset = Vector3.zero;
+        }
+
+        private static void CaptureGoodCameraOffset(Camera main)
+        {
+            if (main == null || _splitActive)
+                return;
+            if (IsConversation() || FollowerInteractionUiFeature.SummaryOpen)
+                return;
+
+            Vector3 centre = AveragePosition();
+            Vector3 delta = main.transform.position
+                            - new Vector3(centre.x, centre.y, 0f);
+
+            // Normal gameplay cameras sit around z = -10 with a modest
+            // vertical offset. Anything closer or wildly displaced is a
+            // conversation/cutscene framing and must not become the baseline.
+            if (delta.z > -6f || Mathf.Abs(delta.y) > 14f)
+                return;
+
+            _lastGoodCameraOffset = delta;
+            _hasLastGoodCameraOffset = true;
         }
 
         private static void DestroyClones()

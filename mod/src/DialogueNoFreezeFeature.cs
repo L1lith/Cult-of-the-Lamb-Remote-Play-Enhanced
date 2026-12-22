@@ -7,21 +7,25 @@ using UnityEngine;
 namespace RemotePlayEnhanced
 {
     /// <summary>
-    /// Milestone 6: conversations no longer freeze every player, and walking
-    /// away closes an ordinary conversation.
+    /// Conversations only freeze the player who started them. The other players
+    /// keep moving, but the initiator is held inactive so they cannot walk,
+    /// interact with something else, or start a second conversation while the
+    /// current one is open.
     ///
     /// Vanilla freezes through two paths:
     ///   GameManager.OnConversationNew  -> PlayerFarming.SetInactive on every player
     ///   CoopManager.OnConversationNew  -> SetStateForAllPlayers(Inactive, ...)
     /// Both receive the same "shouldPlayerBeInactive" flag as their first
-    /// argument, so a prefix can clear it for ordinary conversations.
+    /// argument. For ordinary conversations the flag is cleared so vanilla does
+    /// not freeze everyone, and FollowerInteractionUiFeature puts only the
+    /// conversation's owner into the inactive state.
     ///
     /// Scripted conversations are detected from the conversation itself: a
     /// letterbox already on screen, or any line that requests a camera zoom.
-    /// Those keep their original lock and never auto-exit.
+    /// Those keep their original all-player lock.
     ///
-    /// Auto-exit anchors on the first non-player speaker seen (the follower or
-    /// NPC), falling back to the player's position when the conversation began.
+    /// Auto-exit follows the conversation owner. Because the owner is inactive
+    /// it is a safety net rather than the normal way to end a conversation.
     /// </summary>
     internal static class DialogueNoFreezeFeature
     {
@@ -192,14 +196,38 @@ namespace RemotePlayEnhanced
 
         private static bool SetStateForAllPlayersPrefix(int __0)
         {
-            // In co-op an ordinary interaction must not put every player into
-            // the inactive state; that is what removes controls and can make
-            // the split director lose a player. State 13 is Inactive.
-            return !(Active
-                     && Enabled()
-                     && CoopActive()
-                     && __0 == 13
-                     && !_scripted);
+            if (!Active || !Enabled() || !CoopActive())
+                return true;
+
+            // Scripted scenes and letterboxed cutscenes are the only places
+            // vanilla may freeze everyone. Dialogues and local menus handle
+            // their own freeze (dialogue: both players; local menu: owner only),
+            // and a global freeze here used to leave the other player stuck in
+            // Inactive after the local UI ended.
+            if (__0 == 13)
+            {
+                if (_scripted || FollowerInteractionUiFeature.IsCutsceneFreezeActive)
+                    return true;
+                if (!FollowerInteractionUiFeature.IsPlayerOwnedInteractionContextActive)
+                    return true;
+                return false;
+            }
+
+            // State 0 is the conversation-end restore. Release our dialogue
+            // handle (which aborts any in-flight walk and clears the deferred
+            // InactiveOnArrival callback) and then let the vanilla all-player
+            // restore run so no bystander can remain stuck Inactive.
+            if (__0 == 0)
+            {
+                if (FollowerInteractionUiFeature.DialogueEndedThisFrame
+                    || FollowerInteractionUiFeature.DialogueOwner != null)
+                {
+                    FollowerInteractionUiFeature.ReleaseDialogueOwner();
+                }
+                return true;
+            }
+
+            return true;
         }
 
         private static int Patch(MethodInfo target, string prefixName)
@@ -227,10 +255,11 @@ namespace RemotePlayEnhanced
         }
 
         /// <summary>
-        /// Harmony passes <c>__0</c> as the first original argument:
-        /// the game's "should the player be inactive" flag.
+        /// Harmony passes <c>__0</c> as the first original argument (the game's
+        /// "should the player be inactive" flag) and <c>__3</c> as the fourth
+        /// (the PlayerFarming that started the conversation).
         /// </summary>
-        private static void ConversationNewPrefix(ref bool __0)
+        private static void ConversationNewPrefix(ref bool __0, object __3)
         {
             if (!Active || !Enabled() || !CoopActive())
                 return;
@@ -241,8 +270,41 @@ namespace RemotePlayEnhanced
             bool scripted = IsScripted();
             _scripted = scripted;
 
-            if (DialogueRules.SuppressFreeze(true, scripted))
-                __0 = false;
+            if (!DialogueRules.SuppressFreeze(true, scripted))
+            {
+                // If a conversation hold was taken during the interaction's
+                // attention wait, let a scripted scene behave exactly like
+                // vanilla (full-screen letterbox, all players inactive).
+                FollowerInteractionUiFeature.ReleaseInteractionHolds();
+                return;
+            }
+
+            // Vanilla would put every player to sleep. Clear that flag and put
+            // only the player who started the conversation into the inactive
+            // state, so the others can keep playing.
+            __0 = false;
+
+            if (FollowerInteractionUiFeature.IsConversationPlaying)
+            {
+                // MMConversation.Play passes null here, and the three-argument
+                // GameManager overload substitutes PlayerFarming.Instance (the
+                // host) before reaching this method. Ask the UI feature for the
+                // player that actually owns the interaction.
+                Component owner = FollowerInteractionUiFeature.ResolveUiOwner(__3 as Component);
+                if (owner != null)
+                    FollowerInteractionUiFeature.OwnDialogue(owner);
+            }
+            else
+            {
+                // A follower-command wheel or similar interaction is starting.
+                // Do not lock a guessed player here: the interaction sets the
+                // navigator owner immediately before opening its menu, and a
+                // second player interacting during the walk-up delay could
+                // otherwise steal the lock. Just suppress the conversation
+                // camera and letterbox for this frame; the menu hook takes the
+                // lock when the UI actually opens.
+                FollowerInteractionUiFeature.BeginLocalInteractionSuppression();
+            }
         }
 
         internal static void Tick(ModConfig settings)
@@ -254,6 +316,7 @@ namespace RemotePlayEnhanced
             {
                 _wasPlaying = false;
                 _exitRequested = false;
+                _scripted = false;
                 return;
             }
 
@@ -273,6 +336,7 @@ namespace RemotePlayEnhanced
             if (!playing)
             {
                 _exitRequested = false;
+                _scripted = false;
                 return;
             }
 
@@ -373,6 +437,9 @@ namespace RemotePlayEnhanced
 
         private static bool IsScripted()
         {
+            if (FollowerInteractionUiFeature.SimpleConversationLocalActive)
+                return false;
+
             if (_letterBoxIsPlaying != null && IsTrue(_letterBoxIsPlaying.GetValue(null)))
                 return true;
 
@@ -399,6 +466,12 @@ namespace RemotePlayEnhanced
 
         private static Component Player()
         {
+            // The conversation belongs to its initiator, not necessarily to the
+            // host. Auto-exit and its anchor must therefore follow the owner.
+            Component owner = FollowerInteractionUiFeature.DialogueOwner;
+            if (owner != null)
+                return owner;
+
             return _playerInstance == null
                 ? null
                 : _playerInstance.GetValue(null) as Component;

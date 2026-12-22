@@ -20,6 +20,11 @@ namespace RemotePlayEnhanced
     /// The state is read from the live instance every call, never from a flag, so
     /// a menu that was destroyed or hidden by another path cannot leave the
     /// players frozen.
+    ///
+    /// Do not hold them by writing State.InActive (13). The pause menu's own co-op
+    /// check reads that state as "in an interaction" and refuses to add a player,
+    /// which is exactly the wrong message while the menu is open. The update
+    /// prefixes, the pinned time scale and the position hold are the freeze.
     /// </summary>
     internal static class PauseMenuState
     {
@@ -42,8 +47,6 @@ namespace RemotePlayEnhanced
         private static int _lastHoldLog;
         private static int _playerSkips;
         private static int _patchFailures;
-        private static MethodInfo _setStateForAllPlayers;
-        private static bool _playersFrozen;
         private static FieldInfo _playersField;
         private static PropertyInfo _controllerProperty;
         private static Type _rigidbodyType;
@@ -105,24 +108,12 @@ namespace RemotePlayEnhanced
                     return;
                 }
 
-                MethodInfo setTimeScale = AccessTools.Method(
-                    typeof(Time), "set_timeScale");
+                // Time.timeScale is an internal call; Harmony patching its setter
+                // breaks the native write on this build. Tick writes the value
+                // directly instead.
 
                 if (playerFarming != null)
                 {
-                    // Match by name and arity: the parameter list differs between
-                    // builds, and the exact-signature lookup silently missed.
-                    foreach (MethodInfo candidate in playerFarming.GetMethods(
-                                 BindingFlags.Public | BindingFlags.Static))
-                    {
-                        if (candidate.Name == "SetStateForAllPlayers"
-                            && candidate.GetParameters().Length == 3)
-                        {
-                            _setStateForAllPlayers = candidate;
-                            break;
-                        }
-                    }
-
                     _playersField = AccessTools.Field(playerFarming, "players");
                     _controllerProperty = AccessTools.Property(
                         playerFarming, "playerController");
@@ -152,7 +143,6 @@ namespace RemotePlayEnhanced
                 TryPatch(lateUpdate, "PlayerUpdatePrefix", false);
                 TryPatch(onEnable, "MenuEnabledPostfix", true);
                 TryPatch(onHide, "MenuHiddenPostfix", true);
-                TryPatch(setTimeScale, "TimeScalePrefix", false);
 
                 Active = true;
                 Reason = "players hold still while the pause menu is open";
@@ -161,9 +151,7 @@ namespace RemotePlayEnhanced
                     + "; patches update=" + PatchCount(update)
                     + " controller=" + PatchCount(controllerUpdate)
                     + " interactor=" + PatchCount(interactorUpdate)
-                    + " timeScale=" + PatchCount(setTimeScale)
-                    + " failures=" + _patchFailures
-                    + " state=" + (_setStateForAllPlayers != null ? "yes" : "no"));
+                    + " failures=" + _patchFailures);
             }
             catch (Exception e)
             {
@@ -189,17 +177,6 @@ namespace RemotePlayEnhanced
             return true;
         }
 
-        /// <summary>
-        /// Runs before any other writer of Time.timeScale (see HarmonyPriority on
-        /// the method). While the pause menu is up, every write becomes 0.
-        /// </summary>
-        [HarmonyPriority(Priority.First)]
-        private static void TimeScalePrefix(ref float __0)
-        {
-            if (Active && IsOpen)
-                __0 = 0f;
-        }
-
         private static void MenuEnabledPostfix(object __instance)
         {
             if (!Active)
@@ -210,6 +187,7 @@ namespace RemotePlayEnhanced
             {
                 _menu = menu;
                 _openedAt = Time.unscaledTime;
+                FollowerInteractionUiFeature.ArmGlobalInputBlock();
             }
         }
 
@@ -220,6 +198,7 @@ namespace RemotePlayEnhanced
 
             if (__instance as Component == _menu)
                 _menu = null;
+            FollowerInteractionUiFeature.ArmGlobalInputBlock();
         }
 
         /// <summary>
@@ -244,7 +223,8 @@ namespace RemotePlayEnhanced
                     _savedTimeScale = Time.timeScale;
                 }
 
-                FreezePlayers(true);
+                if (Time.timeScale != 0f)
+                    Time.timeScale = 0f;
                 HoldPlayersStill();
                 LogHold();
                 return;
@@ -255,33 +235,8 @@ namespace RemotePlayEnhanced
 
             _timeHeld = false;
             Time.timeScale = _savedTimeScale <= 0f ? 1f : _savedTimeScale;
-            FreezePlayers(false);
             HeldTransforms.Clear();
             HeldPositions.Clear();
-        }
-
-        /// <summary>
-        /// The game's own "no input" state, the same one conversations use. This
-        /// holds the players even if the Update patch or the time scale does not
-        /// behave, and it is restored on close.
-        /// </summary>
-        private static void FreezePlayers(bool freeze)
-        {
-            if (_setStateForAllPlayers == null)
-                return;
-
-            if (freeze == _playersFrozen)
-                return;
-
-            try
-            {
-                _setStateForAllPlayers.Invoke(null, new object[] { freeze ? 13 : 0, false, null });
-                _playersFrozen = freeze;
-            }
-            catch (Exception)
-            {
-                // Best effort: the update patch still covers the common case.
-            }
         }
 
         /// <summary>
@@ -474,13 +429,11 @@ namespace RemotePlayEnhanced
                 "PauseState: holding the game; scale before=" + before
                 + " after=" + after
                 + " skips=" + _playerSkips
-                + " frozen=" + _playersFrozen
                 + " held=" + _motionHits);
         }
 
         internal static void Shutdown()
         {
-            FreezePlayers(false);
             _menu = null;
 
             if (_timeHeld)

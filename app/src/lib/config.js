@@ -23,6 +23,8 @@ export const FEATURE_LABELS = {
   'coop-land-purchase': 'Co-op land purchases',
   'in-game-settings': 'In-game settings menu',
   'pause-holds-players': 'Pause holds players',
+  'interaction-access': 'Split-screen interaction access',
+  'upgrade-tree': 'Upgrade tree chains and free unlocks',
 };
 
 export const VALID_STATES = ['active', 'degraded', 'unavailable'];
