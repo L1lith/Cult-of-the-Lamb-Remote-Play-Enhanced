@@ -322,7 +322,13 @@ mod tests {
         fs::write(game.join("Cult Of The Lamb.exe"), b"stub").unwrap();
 
         let found = find_game_dir(&[root.clone()]);
-        assert_eq!(found, Some(game));
+        // On case-insensitive filesystems the sorted candidate list can return
+        // the SteamApps spelling for the same directory, so compare the
+        // canonical filesystem paths.
+        assert_eq!(
+            found.map(|path| fs::canonicalize(path).unwrap()),
+            Some(fs::canonicalize(&game).unwrap())
+        );
 
         let _ = fs::remove_dir_all(root);
     }
