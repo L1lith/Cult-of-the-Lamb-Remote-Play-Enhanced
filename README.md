@@ -197,6 +197,9 @@ The desktop app and mod use an automated release workflow modelled on
    artifacts and generating `latest.json`.
 4. Review the draft and publish it. Published releases expose the installer
    downloads and the signed `latest.json` update manifest.
+5. Publishing triggers `.github/workflows/prune-releases.yml`, which deletes
+   older releases, their assets and their tags so only the latest published
+   release remains. CI workflow artifacts are kept for one day.
 
 The app checks for updates shortly after launch. When a newer signed release is
 available, it shows an update notice with an **Install update** button; the

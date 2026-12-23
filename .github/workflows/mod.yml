@@ -66,6 +66,7 @@ jobs:
           name: RemotePlayEnhanced-bundle
           path: dist/bundle
           if-no-files-found: error
+          retention-days: 1
           include-hidden-files: true
 
       - uses: actions/upload-artifact@v4
@@ -73,6 +74,7 @@ jobs:
           name: RemotePlayEnhanced-package
           path: dist/RemotePlayEnhanced.zip
           if-no-files-found: error
+          retention-days: 1
 
   release:
     if: startsWith(github.ref, 'refs/tags/mod-v')

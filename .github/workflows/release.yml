@@ -150,6 +150,7 @@ jobs:
           name: RemotePlayEnhanced-bundle
           path: dist/bundle
           if-no-files-found: error
+          retention-days: 1
           include-hidden-files: true
 
       - name: Upload standalone mod zip to release

@@ -1,0 +1,88 @@
+# Keep only the most recent published release and delete all older releases
+# (including their assets and release tags) so release storage does not grow
+# without bound. Runs automatically whenever a release is published, and can be
+# dispatched manually.
+name: prune-releases
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prune-releases
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete releases older than the latest one
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            if (releases.length === 0) {
+              core.info("No releases to prune.");
+              return;
+            }
+
+            let keep = null;
+            try {
+              const latest = await github.rest.repos.getLatestRelease({ owner, repo });
+              keep = latest.data;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            if (!keep) {
+              const published = releases.filter((release) => !release.draft && !release.prerelease);
+              const pool = published.length > 0 ? published : releases;
+              keep = pool
+                .slice()
+                .sort((left, right) =>
+                  new Date(right.published_at || right.created_at)
+                  - new Date(left.published_at || left.created_at)
+                )[0];
+            }
+
+            core.info(`Keeping release ${keep.tag_name} (${keep.id}).`);
+            for (const release of releases) {
+              if (release.id === keep.id) continue;
+              // Do not delete a newer draft that a release workflow may still be uploading.
+              if (
+                release.draft
+                && new Date(release.created_at) > new Date(keep.created_at)
+              ) {
+                core.info(`Keeping newer draft ${release.tag_name} (${release.id}).`);
+                continue;
+              }
+              core.info(
+                `Deleting release ${release.tag_name} (${release.id}, draft=${release.draft}).`
+              );
+              await github.rest.repos.deleteRelease({
+                owner,
+                repo,
+                release_id: release.id,
+              });
+              if (release.tag_name && release.tag_name !== keep.tag_name) {
+                try {
+                  await github.rest.git.deleteRef({
+                    owner,
+                    repo,
+                    ref: `tags/${release.tag_name}`,
+                  });
+                } catch (error) {
+                  if (error.status !== 404 && error.status !== 422) throw error;
+                }
+              }
+            }
+            core.info("Release cleanup complete.");
