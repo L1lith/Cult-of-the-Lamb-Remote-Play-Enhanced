@@ -305,8 +305,9 @@ mod tests {
 
     #[test]
     fn default_render_matches_shared_fixture() {
-        let fixture = include_str!("../../../tests/fixtures/default.cfg");
-        assert_eq!(ModConfig::default().render(), fixture);
+        let fixture = include_str!("../../../tests/fixtures/default.cfg").replace("\r\n", "\n");
+        let rendered = ModConfig::default().render().replace("\r\n", "\n");
+        assert_eq!(rendered, fixture);
     }
 
     #[test]

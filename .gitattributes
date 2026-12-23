@@ -1,0 +1,6 @@
+# Keep text files (including test fixtures read with include_str!) LF on Windows.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.dll binary
