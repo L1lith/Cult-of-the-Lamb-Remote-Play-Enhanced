@@ -57,14 +57,22 @@ jobs:
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             core.setOutput("tag", tag);
-            try {
-              const existing = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
-              core.info(`reusing existing release ${existing.data.id}`);
-              core.setOutput("id", String(existing.data.id));
-              core.setOutput("body", existing.data.body ?? "");
-              return existing.data.id;
-            } catch (error) {
-              if (error.status !== 404) throw error;
+            // Draft releases are not returned by getReleaseByTag, so scan the
+            // release list and reuse an existing draft for this version.
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            const existing = releases.find((release) => release.tag_name === tag);
+            if (existing) {
+              if (!existing.draft) {
+                throw new Error(`Release ${tag} is already published. Bump the version in app/package.json, app/src-tauri/tauri.conf.json and app/src-tauri/Cargo.toml before releasing again.`);
+              }
+              core.info(`reusing existing draft release ${existing.id}`);
+              core.setOutput("id", String(existing.id));
+              core.setOutput("body", existing.body ?? "");
+              return existing.id;
             }
 
             const standard = "Downloads for Windows, macOS and Linux, plus the standalone mod zip for manual installs. The desktop app updates itself from this release; see App updates.";
