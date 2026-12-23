@@ -1,0 +1,115 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const repo = 'https://github.com/L1lith/Cult-of-the-Lamb-Remote-Play-Enhanced';
+---
+
+<BaseLayout
+  title="Reporting bugs — Remote Play Enhanced"
+  description="How to check existing issues and report a bug in Remote Play Enhanced."
+>
+  <div class="page">
+    <header class="page-head">
+      <p class="eyebrow">Support</p>
+      <h1>Reporting bugs</h1>
+      <p class="lead">
+        Check the existing issue list first to see whether the problem has already
+        been reported or fixed. If it is not listed there, open a new issue with the
+        details needed to reproduce it.
+      </p>
+      <div class="actions">
+        <a
+          class="button primary"
+          href={`${repo}/issues`}
+          target="_blank"
+          rel="noopener"
+        >
+          Check existing issues
+        </a>
+        <a
+          class="button"
+          href={`${repo}/issues/new`}
+          target="_blank"
+          rel="noopener"
+        >
+          Open a new issue
+        </a>
+      </div>
+    </header>
+
+    <section class="section" style="margin-top: 0;">
+      <h2>Before opening an issue</h2>
+      <div class="cards two">
+        <article class="card">
+          <h3>Check existing issues first</h3>
+          <ul>
+            <li>
+              Search the
+              <a href={`${repo}/issues`} target="_blank" rel="noopener">existing issue list</a>
+              for the same error message, feature, or game version.
+            </li>
+            <li>Check closed issues as well as open ones in case a fix has already shipped.</li>
+            <li>Add any extra details to an existing issue instead of opening a duplicate.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Check your installation</h3>
+          <ul>
+            <li>Update to the latest published release before reporting a problem.</li>
+            <li>Confirm the game is the Windows x64 Steam build and BepInEx is not loading alongside this mod.</li>
+            <li>Reproduce the issue with as few steps as possible.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>What to include</h2>
+      <div class="cards two">
+        <article class="card">
+          <h3>Game and mod details</h3>
+          <ul>
+            <li>Game build and Unity version from <code>capabilities.json</code>.</li>
+            <li>Mod version and build id from the startup line of <code>RemotePlayEnhanced.log</code>.</li>
+            <li>Split-screen layout, player count, and controller or keyboard/mouse setup.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Steps and evidence</h3>
+          <ul>
+            <li>Steps to reproduce the problem.</li>
+            <li>What you expected to happen and what happened instead.</li>
+            <li>Relevant lines from <code>RemotePlayEnhanced.log</code> and a screenshot if useful.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Where to find the diagnostic files</h2>
+      <p class="section-intro">
+        These files live in <code>Cult of the Lamb/RemotePlayEnhanced/</code>.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>File</th><th>What it contains</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>RemotePlayEnhanced.log</code></td><td>Mod log, including the build id and feature diagnostics</td></tr>
+            <tr><td><code>capabilities.json</code></td><td>Per-feature status, Unity version, and detected game build</td></tr>
+            <tr><td><code>config.cfg</code></td><td>Feature toggles and tuning values</td></tr>
+            <tr><td><code>cheats.cfg</code></td><td>Per-save-slot cheat settings</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="callout">
+        Do not include API keys, account credentials, or personal information in an
+        issue. Logs and screenshots can be attached directly to the GitHub issue.
+      </div>
+    </section>
+  </div>
+</BaseLayout>
