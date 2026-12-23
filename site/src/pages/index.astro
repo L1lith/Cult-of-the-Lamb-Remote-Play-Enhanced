@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import ScreenshotLightbox from '../components/ScreenshotLightbox.jsx';
 import { href } from '../lib/paths.js';
 
 const repo = 'https://github.com/L1lith/Cult-of-the-Lamb-Remote-Play-Enhanced';
@@ -36,6 +37,14 @@ const repo = 'https://github.com/L1lith/Cult-of-the-Lamb-Remote-Play-Enhanced';
         <div class="fact"><span>Game build</span><span>Windows x64, Unity 2022.3</span></div>
       </div>
     </aside>
+  </section>
+
+  <section class="home-screenshot" aria-label="Gameplay screenshot">
+    <ScreenshotLightbox
+      client:load
+      src={href('gameplay-screenshot.jpg')}
+      alt="Cult of the Lamb split-screen co-op gameplay with two players in the cult grounds"
+    />
   </section>
 
   <div class="page">

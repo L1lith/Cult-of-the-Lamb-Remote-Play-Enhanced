@@ -619,10 +619,111 @@ th code {
   }
 }
 
+.home-screenshot {
+  width: min(1040px, calc(100% - 40px));
+  margin: 0 auto 10px;
+}
+
+.screenshot-trigger {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0c0911;
+  box-shadow: var(--shadow);
+  cursor: zoom-in;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.screenshot-trigger:hover {
+  transform: translateY(-2px);
+  border-color: rgba(231, 180, 90, 0.5);
+}
+
+.screenshot-trigger:focus-visible,
+.lightbox-close:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.screenshot-trigger img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+body.lightbox-open {
+  overflow: hidden;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(3px);
+}
+
+.lightbox-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65);
+}
+
+.lightbox-close {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  z-index: 101;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(20, 16, 27, 0.88);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.lightbox-close:hover {
+  background: rgba(36, 28, 49, 0.98);
+  border-color: rgba(231, 180, 90, 0.6);
+  transform: scale(1.04);
+}
+
 @media (max-width: 620px) {
   .site-header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .lightbox {
+    padding: 12px;
+  }
+
+  .lightbox-image {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 72px);
+  }
+
+  .lightbox-close {
+    top: 12px;
+    right: 12px;
   }
 
   .cards,
