@@ -24,6 +24,7 @@ export const FEATURE_LABELS = {
   'in-game-settings': 'In-game settings menu',
   'pause-holds-players': 'Pause holds players',
   'interaction-access': 'Split-screen interaction access',
+  'follower-auto-levelup': 'Automatic follower level-ups',
   'upgrade-tree': 'Upgrade tree chains and free unlocks',
 };
 

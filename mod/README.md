@@ -186,6 +186,31 @@ conversations and letterboxed cutscenes are ignored.
 
 `BulkTitheRules.cs` holds the radius and cooldown policy and is unit-tested.
 
+### Follower level-ups
+
+Vanilla fills `FollowerInfo.Adoration` through `FollowerBrain.AddAdoration`, but
+the real level change — resetting adoration, incrementing `XPLevel`, invoking
+`OnGivenRewards` and granting the reward items — only happens in
+`interaction_FollowerInteraction.LevelUpRoutine`, which needs a player
+interaction. Food, the confession booth, sermons and the Loyalty Enforcer's
+preaching to other followers therefore leave a full follower stuck until the
+player talks to it. `Follower.LevelUpRoutine` is only an animation and does not
+change the level or grant rewards.
+
+`FollowerLevelUpFeature` postfixes `FollowerBrain.AddAdoration` and completes the
+level-up immediately whenever adoration reaches `MAX_ADORATION`, without
+requiring an active follower object or a nearby player. It performs the same
+state changes and rewards as the interaction routine: adoration reset, `XPLevel`
+increment, reward UI refresh, 20 black gold (or 20 soul rewards once unlocks or
+the Death Cat are available), Born to the Rot magma stones, the every-third-level
+doctrine stone and the Disciple/Loyalty objectives. A low-frequency sweep also
+settles followers that were already sitting at a full bar before the feature
+loaded, while a small guard prevents double-processing during the vanilla
+player-facing level-up sequence.
+
+`FollowerLevelUpRules.cs` holds the eligibility, reward and doctrine-stone
+decisions and is unit-tested.
+
 ### Co-op land purchases
 
 Buying land plays a fixed reveal: `Interaction_PurchaseLand` sets the buyer's

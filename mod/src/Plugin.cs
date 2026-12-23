@@ -122,6 +122,7 @@ namespace RemotePlayEnhanced
             FollowerInteractionUiFeature.Install();
             UpgradeTreeFeature.Install();
             InteractionAccessFeature.Install();
+            FollowerLevelUpFeature.Install();
             CameraGuardFeature.Install();
             CullingFeature.Install();
             SpineLodFeature.Install();
@@ -190,6 +191,8 @@ namespace RemotePlayEnhanced
                 LandPurchaseFeature.Tick();
                 ModSettingsMenuFeature.Tick();
                 UpgradeTreeFeature.Tick();
+                if (!paused)
+                    FollowerLevelUpFeature.Tick();
 
                 if (!paused
                     && Settings.EnableBulkTithes.Value
@@ -456,6 +459,12 @@ namespace RemotePlayEnhanced
                         ? FeatureStatus.Active
                         : FeatureStatus.Unavailable,
                     InteractionAccessFeature.Reason ?? "interaction access unavailable"),
+                new FeatureStatus(
+                    FollowerLevelUpFeature.Id,
+                    FollowerLevelUpFeature.Active
+                        ? FeatureStatus.Active
+                        : FeatureStatus.Unavailable,
+                    FollowerLevelUpFeature.Reason ?? "follower auto level-up unavailable"),
                 new FeatureStatus(
                     UpgradeTreeFeature.Id,
                     UpgradeTreeFeature.Active

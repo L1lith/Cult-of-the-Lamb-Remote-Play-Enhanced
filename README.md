@@ -73,6 +73,7 @@ the status of each feature.
 | Upgrade tree | Clicking a locked node with enough ability points unlocks its missing prerequisite chain; optional free mode unlocks any node and its prerequisites |
 | Co-op land purchases | Only the buyer is held during the land reveal, and the view stays on one screen for the sequence |
 | Bulk tithes | One key collects from every follower in a radius without requiring the Extort Tithes doctrine |
+| Follower level-ups | Any adoration source — food, confession booth, sermons, loyalty enforcer and others — immediately completes the level, resets the bar and grants the level-up rewards even when no player is nearby or the follower is inactive |
 | Pause holds everything | Game time is pinned to zero and player updates are skipped while the escape menu is open |
 | Optional cheats | Free everything (no costs, full tree) and instant building and harvesting, stored per save slot |
 | Intro skip and privacy | Startup splash chain is skipped; Unity/UGS crash reporting and analytics are disabled locally |
